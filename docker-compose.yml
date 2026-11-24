@@ -338,7 +338,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-trivioq}:${POSTGRES_PASSWORD:?}@pgbouncer:6432/${POSTGRES_DB:-trivioq}?schema=public&pgbouncer=true
       DATABASE_DIRECT_URL: postgresql://${POSTGRES_USER:-trivioq}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-trivioq}?schema=public
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
-      RESEND_API_KEY: ${RESEND_API_KEY:?RESEND_API_KEY is required for email delivery}
+      SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-noreply@trivioq.com}
     networks:
       - trivioq-network
     depends_on:
