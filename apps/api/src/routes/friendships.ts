@@ -2,6 +2,7 @@ import express, { Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '@trivioq/database';
 import { requireSession } from '../middleware/firebase-auth';
+import { idempotency } from '../middleware/idempotency';
 
 const router = express.Router();
 
@@ -54,7 +55,7 @@ router.get('/', requireSession, async (req: Request, res: Response) => {
 
 // POST /api/friendships/request
 // Send a friend request
-router.post('/request', requireSession, async (req: Request, res: Response) => {
+router.post('/request', requireSession, idempotency, async (req: Request, res: Response) => {
   try {
     const { addresseeId } = RequestSchema.parse(req.body);
     const userId = (req as any).userId;
@@ -100,7 +101,7 @@ router.post('/request', requireSession, async (req: Request, res: Response) => {
 
 // POST /api/friendships/accept
 // Accept a friend request
-router.post('/accept', requireSession, async (req: Request, res: Response) => {
+router.post('/accept', requireSession, idempotency, async (req: Request, res: Response) => {
   try {
     const { requestId } = RespondSchema.parse(req.body);
     const userId = (req as any).userId;
@@ -136,7 +137,7 @@ router.post('/accept', requireSession, async (req: Request, res: Response) => {
 
 // POST /api/friendships/decline
 // Decline a friend request
-router.post('/decline', requireSession, async (req: Request, res: Response) => {
+router.post('/decline', requireSession, idempotency, async (req: Request, res: Response) => {
   try {
     const { requestId } = RespondSchema.parse(req.body);
     const userId = (req as any).userId;
@@ -166,7 +167,7 @@ router.post('/decline', requireSession, async (req: Request, res: Response) => {
 
 // POST /api/friendships/block
 // Block a user
-router.post('/block', requireSession, async (req: Request, res: Response) => {
+router.post('/block', requireSession, idempotency, async (req: Request, res: Response) => {
   try {
     const { userIdToBlock } = z.object({ userIdToBlock: z.string().uuid() }).parse(req.body);
     const userId = (req as any).userId;

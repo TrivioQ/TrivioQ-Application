@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Alert } fr
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeColors } from '../theme/colors';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { subscribeToPushNotifications, unsubscribeFromPushNotifications, getNotificationPermissionStatus } from '../lib/push-notification-service';
 
 export function PushNotificationSettings() {

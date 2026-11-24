@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { ForgotPasswordModal, GoogleG, SocialProof } from '../components/auth-extras';
+import { LegalLinks } from '../components/legal-links';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { AuthStackParamList } from '../navigation/app-navigator';
@@ -92,6 +93,8 @@ export default function LoginScreen() {
             <Text style={styles.googleButtonText}>{t('auth.googleButton')}</Text>
           </TouchableOpacity>
         </View>
+
+        <LegalLinks />
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>

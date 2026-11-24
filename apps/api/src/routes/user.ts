@@ -2,6 +2,10 @@ import express, { Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '@trivioq/database';
 import { UserPreferences } from '@trivioq/shared-types';
+import { getReferralStats } from '../services/referral-service';
+import { registerDeviceToken, unregisterDeviceToken } from '../services/push-service';
+import { AvatarError, confirmAvatarUpload, createAvatarUploadUrl, removeAvatar } from '../services/avatar-service';
+import { rateLimit } from '../middleware/rate-limit';
 import { requireSession } from '../middleware/firebase-auth';
 import { getSettingNumber } from '../utils/settings';
 import { getNextScheduledDropAt } from '../services/drop-orchestrator';
@@ -77,15 +81,22 @@ router.put('/preferences', requireSession, async (req: Request, res: Response) =
   }
 });
 
-// PUT /v1/users/device-token — registers the mobile device's native push token
-// (FCM on Android, APNs on iOS) used by the notification worker.
+// PUT /v1/users/device-token — registers THIS device's native push token (FCM on Android,
+// APNs on iOS). A user may have several devices; each token is stored separately.
+// `devicePushToken: null` is the legacy "clear my token" call from older app builds: it clears the
+// legacy column only. Newer clients call DELETE /v1/users/device-token with the token on sign-out.
 router.put('/device-token', requireSession, async (req: Request, res: Response) => {
   try {
-    const parsed = z.object({ devicePushToken: z.string().min(1).max(4096).nullable() }).safeParse(req.body);
+    const parsed = z.object({ devicePushToken: z.string().min(1).max(4096).nullable(), platform: z.enum(['ios', 'android']).optional() }).safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
     }
-    await prisma.user.update({ where: { id: (req as any).userId }, data: { devicePushToken: parsed.data.devicePushToken } });
+    const userId = (req as any).userId;
+    if (parsed.data.devicePushToken) {
+      await registerDeviceToken(userId, parsed.data.devicePushToken, parsed.data.platform);
+    } else {
+      await prisma.user.update({ where: { id: userId }, data: { devicePushToken: null } });
+    }
     res.json({ message: 'Device token updated' });
   } catch (error) {
     console.error('Failed to update device token:', error);
@@ -93,31 +104,54 @@ router.put('/device-token', requireSession, async (req: Request, res: Response) 
   }
 });
 
+// DELETE /v1/users/device-token — call on sign-out so this device stops receiving the account's pushes.
+router.delete('/device-token', requireSession, async (req: Request, res: Response) => {
+  try {
+    const parsed = z.object({ devicePushToken: z.string().min(1).max(4096) }).safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+    }
+    await unregisterDeviceToken(parsed.data.devicePushToken, (req as any).userId);
+    res.json({ message: 'Device token removed' });
+  } catch (error) {
+    console.error('Failed to remove device token:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/** The caller's profile (shared by GET /me and GET /me/bootstrap). Returns null if the user is gone. */
+async function loadMe(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      id: true,
+      email: true,
+      username: true,
+      displayName: true,
+      dateOfBirth: true,
+      role: true,
+      currentStreak: true,
+      cumulativeScore: true,
+      subscriptionTier: true,
+      preferences: true,
+      // Returned as ISO strings; clients convert to HH:MM for display
+      activeWindowStart: true,
+      activeWindowEnd: true,
+      onboardingComplete: true,
+      subscriptionExpiresAt: true,
+      questionsAnswered: true,
+      correctAnswers: true,
+      referralCode: true,
+      profilePicture: true,
+    } as any,
+  });
+
+  return user;
+}
+
 router.get('/me', requireSession, async (req: Request, res: Response) => {
   try {
-    const userId = (req as any).userId;
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: {
-        id: true,
-        email: true,
-        username: true,
-        displayName: true,
-        dateOfBirth: true,
-        role: true,
-        currentStreak: true,
-        cumulativeScore: true,
-        subscriptionTier: true,
-        preferences: true,
-        // Returned as ISO strings; clients convert to HH:MM for display
-        activeWindowStart: true,
-        activeWindowEnd: true,
-        onboardingComplete: true,
-        subscriptionExpiresAt: true,
-        questionsAnswered: true,
-        correctAnswers: true,
-      } as any,
-    });
+    const user = await loadMe((req as any).userId);
 
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
@@ -126,6 +160,73 @@ router.get('/me', requireSession, async (req: Request, res: Response) => {
     res.json(user);
   } catch (error) {
     console.error('Failed to fetch user:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// ── Profile picture (Cloudflare R2, presigned upload — see services/avatar-service.ts) ──
+const avatarLimiter = rateLimit({ name: 'avatar', max: 10, windowSec: 3600 });
+
+function handleAvatarError(error: unknown, res: Response, what: string) {
+  if (error instanceof AvatarError) return res.status(error.status).json({ error: error.code, message: error.message });
+  console.error(`Failed to ${what}:`, error);
+  return res.status(500).json({ error: 'Internal server error' });
+}
+
+// POST /v1/users/me/avatar/upload-url { contentType, size } → presigned PUT URL
+router.post('/me/avatar/upload-url', requireSession, avatarLimiter, async (req: Request, res: Response) => {
+  try {
+    const parsed = z.object({ contentType: z.string(), size: z.number().int().positive() }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+    res.json(await createAvatarUploadUrl((req as any).userId, parsed.data.contentType, parsed.data.size));
+  } catch (error) {
+    handleAvatarError(error, res, 'create avatar upload URL');
+  }
+});
+
+// PUT /v1/users/me/avatar { key } → verify the upload and set it as the profile picture
+router.put('/me/avatar', requireSession, avatarLimiter, async (req: Request, res: Response) => {
+  try {
+    const parsed = z.object({ key: z.string().min(1).max(256) }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'Validation failed', details: parsed.error.format() });
+    res.json(await confirmAvatarUpload((req as any).userId, parsed.data.key));
+  } catch (error) {
+    handleAvatarError(error, res, 'confirm avatar upload');
+  }
+});
+
+// DELETE /v1/users/me/avatar
+router.delete('/me/avatar', requireSession, async (req: Request, res: Response) => {
+  try {
+    await removeAvatar((req as any).userId);
+    res.json({ profilePicture: null });
+  } catch (error) {
+    handleAvatarError(error, res, 'remove avatar');
+  }
+});
+
+// GET /v1/users/me/bootstrap — everything the app's first screen needs in ONE request
+// (profile, today's progress, unread-notification count) instead of three round trips.
+router.get('/me/bootstrap', requireSession, async (req: Request, res: Response) => {
+  try {
+    const userId = (req as any).userId;
+    const [me, today, unreadNotifications] = await Promise.all([loadMe(userId), loadToday(userId), prisma.userNotification.count({ where: { userId, isRead: false } })]);
+    if (!me) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    res.json({ me, today, unreadNotifications });
+  } catch (error) {
+    console.error('Failed to build bootstrap payload:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// GET /v1/users/me/referrals — the caller's referral code plus invite/reward counters.
+router.get('/me/referrals', requireSession, async (req: Request, res: Response) => {
+  try {
+    res.json(await getReferralStats((req as any).userId));
+  } catch (error) {
+    console.error('Failed to fetch referral stats:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
 });
@@ -229,57 +330,63 @@ router.get('/me/recent-drops', requireSession, async (req: Request, res: Respons
   }
 });
 
+/** Daily progress for the home screen (shared by GET /me/today and GET /me/bootstrap). Null if the user is gone. */
+async function loadToday(userId: string) {
+  const now = new Date();
+  const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { currentStreak: true, subscriptionTier: true, activeWindowStart: true, activeWindowEnd: true },
+  });
+  if (!user) return null;
+
+  const [answeredToday, receivedToday, lastAnswered, freeLimit, premiumLimit, nextDropAt] = await Promise.all([
+    prisma.userDrop.count({ where: { userId, isAnswered: true, answeredAt: { gte: todayStart } } }),
+    prisma.userDrop.count({ where: { userId, createdAt: { gte: todayStart } } }),
+    prisma.userDrop.findFirst({
+      where: { userId, isAnswered: true },
+      orderBy: { answeredAt: 'desc' },
+      select: { wasCorrect: true, revealedAnswer: true, pointsAwarded: true, answeredAt: true, question: { select: { categories: { select: { name: true }, take: 1 } } } },
+    }),
+    getSettingNumber('max_drops_free', 7),
+    getSettingNumber('max_drops_premium', 100),
+    getNextScheduledDropAt(userId).catch(() => null),
+  ]);
+
+  // Window columns carry a time-of-day (UTC); project it onto today.
+  const atToday = (d: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), d.getUTCHours(), d.getUTCMinutes()));
+
+  return {
+    answeredToday,
+    receivedToday,
+    dailyLimit: user.subscriptionTier === 'PREMIUM' ? premiumLimit : freeLimit,
+    nextDropAt: nextDropAt?.toISOString() ?? null,
+    windowStart: atToday(user.activeWindowStart).toISOString(),
+    windowEnd: atToday(user.activeWindowEnd).toISOString(),
+    currentStreak: user.currentStreak,
+    streakAtRisk: user.currentStreak > 0 && answeredToday === 0,
+    lastResult: lastAnswered
+      ? {
+          wasCorrect: lastAnswered.wasCorrect,
+          revealedAnswer: lastAnswered.revealedAnswer,
+          pointsAwarded: lastAnswered.pointsAwarded,
+          answeredAt: lastAnswered.answeredAt,
+          category: lastAnswered.question.categories[0]?.name ?? null,
+        }
+      : null,
+  };
+}
+
 // GET /v1/users/me/today — daily progress for the home screen ring, the
 // "streak at risk" state and the useful empty state.
 router.get('/me/today', requireSession, async (req: Request, res: Response) => {
   try {
-    const userId = (req as any).userId;
-    const now = new Date();
-    const todayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { currentStreak: true, subscriptionTier: true, activeWindowStart: true, activeWindowEnd: true },
-    });
-    if (!user) {
+    const today = await loadToday((req as any).userId);
+    if (!today) {
       return res.status(404).json({ error: 'User not found' });
     }
-
-    const [answeredToday, receivedToday, lastAnswered, freeLimit, premiumLimit, nextDropAt] = await Promise.all([
-      prisma.userDrop.count({ where: { userId, isAnswered: true, answeredAt: { gte: todayStart } } }),
-      prisma.userDrop.count({ where: { userId, createdAt: { gte: todayStart } } }),
-      prisma.userDrop.findFirst({
-        where: { userId, isAnswered: true },
-        orderBy: { answeredAt: 'desc' },
-        select: { wasCorrect: true, revealedAnswer: true, pointsAwarded: true, answeredAt: true, question: { select: { categories: { select: { name: true }, take: 1 } } } },
-      }),
-      getSettingNumber('max_drops_free', 7),
-      getSettingNumber('max_drops_premium', 100),
-      getNextScheduledDropAt(userId).catch(() => null),
-    ]);
-
-    // Window columns carry a time-of-day (UTC); project it onto today.
-    const atToday = (d: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), d.getUTCHours(), d.getUTCMinutes()));
-
-    res.json({
-      answeredToday,
-      receivedToday,
-      dailyLimit: user.subscriptionTier === 'PREMIUM' ? premiumLimit : freeLimit,
-      nextDropAt: nextDropAt?.toISOString() ?? null,
-      windowStart: atToday(user.activeWindowStart).toISOString(),
-      windowEnd: atToday(user.activeWindowEnd).toISOString(),
-      currentStreak: user.currentStreak,
-      streakAtRisk: user.currentStreak > 0 && answeredToday === 0,
-      lastResult: lastAnswered
-        ? {
-            wasCorrect: lastAnswered.wasCorrect,
-            revealedAnswer: lastAnswered.revealedAnswer,
-            pointsAwarded: lastAnswered.pointsAwarded,
-            answeredAt: lastAnswered.answeredAt,
-            category: lastAnswered.question.categories[0]?.name ?? null,
-          }
-        : null,
-    });
+    res.json(today);
   } catch (error) {
     console.error('Failed to fetch today progress:', error);
     res.status(500).json({ error: 'Internal server error' });

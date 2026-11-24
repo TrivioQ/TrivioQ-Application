@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, Share, RefreshControl, ActivityIndicator } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import { toast } from 'sonner-native';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -51,6 +51,8 @@ export default function FriendsScreen() {
     enabled: activeTab === 'find' && debouncedQuery.length >= 2,
   });
 
+  const { data: referral } = useQuery({ queryKey: queryKeys.referrals, queryFn: api.referrals, enabled: !!me });
+
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.friendships });
     queryClient.invalidateQueries({ queryKey: ['userSearch'] });
@@ -58,13 +60,16 @@ export default function FriendsScreen() {
   };
   const onError = (err: any) => toast.error(err.response?.data?.error || t('friends.actionFailed'));
 
-  const acceptMutation = useMutation({ mutationFn: acceptFriendRequest, onSuccess: invalidate, onError });
-  const declineMutation = useMutation({ mutationFn: declineFriendRequest, onSuccess: invalidate, onError });
+  // networkMode 'always': run even when offline so the write is queued by the outbox instead of silently pausing in memory.
+  const acceptMutation = useMutation({ mutationFn: acceptFriendRequest, networkMode: 'always', onSuccess: invalidate, onError });
+  const declineMutation = useMutation({ mutationFn: declineFriendRequest, networkMode: 'always', onSuccess: invalidate, onError });
   const removeMutation = useMutation({ mutationFn: removeFriend, onSuccess: invalidate, onError });
   const blockMutation = useMutation({ mutationFn: blockUser, onSuccess: invalidate, onError });
   const requestMutation = useMutation({
     mutationFn: sendFriendRequest,
-    onSuccess: () => {
+    networkMode: 'always',
+    onSuccess: (result) => {
+      if (result.queued) return; // the outbox already told the user it will sync later
       toast.success(t('friends.requestSent'));
       invalidate();
     },
@@ -77,7 +82,7 @@ export default function FriendsScreen() {
     setRefreshing(false);
   }, [refetch]);
 
-  const inviteLink = me ? buildInviteLink(env.WEB_URL, me.id) : null;
+  const inviteLink = me ? buildInviteLink(env.WEB_URL, me.referralCode ?? me.id) : null;
 
   const shareInvite = async () => {
     if (!inviteLink) return;
@@ -200,6 +205,23 @@ export default function FriendsScreen() {
           <Text style={styles.declineBtnText}>{t('friends.copyLink')}</Text>
         </TouchableOpacity>
       </View>
+      {referral && (
+        <View style={styles.referralStats}>
+          <Text style={styles.inviteBody}>{t('friends.referralRule', { count: referral.streakTarget })}</Text>
+          <View style={styles.referralRow}>
+            {[
+              [t('friends.referralInvited'), String(referral.invitedCount)],
+              [t('friends.referralPending'), String(referral.pendingCount)],
+              [t('friends.referralRewarded'), `${referral.rewardedCount}/${referral.maxRewards}`],
+            ].map(([label, value]) => (
+              <View key={label} style={styles.referralStat} accessible accessibilityLabel={`${label}: ${value}`}>
+                <Text style={styles.referralValue}>{value}</Text>
+                <Text style={styles.referralLabel}>{label}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      )}
     </View>
   );
 
@@ -399,6 +421,31 @@ const createStyles = (colors: ThemeColors) =>
       fontSize: 13,
       color: colors.textSecondary,
       marginTop: 4,
+    },
+    referralStats: {
+      marginTop: 14,
+      paddingTop: 12,
+      borderTopWidth: 1,
+      borderTopColor: colors.brandSoft,
+    },
+    referralRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginTop: 10,
+    },
+    referralStat: {
+      flex: 1,
+      alignItems: 'center',
+    },
+    referralValue: {
+      fontSize: 18,
+      fontWeight: '800',
+      color: colors.textPrimary,
+    },
+    referralLabel: {
+      fontSize: 11,
+      color: colors.textSecondary,
+      marginTop: 2,
     },
     searchBox: {
       flexDirection: 'row',

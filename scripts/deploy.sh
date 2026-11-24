@@ -297,20 +297,40 @@ cmd_backup() {
 
   local timestamp
   timestamp=$(date +%Y%m%d_%H%M%S)
-  local backup_file="${BACKUP_DIR}/trivioq_${timestamp}.sql"
+  local backup_file="${BACKUP_DIR}/trivioq_${timestamp}.sql.gz"
 
   # shellcheck disable=SC1090
-  source <(grep -E '^POSTGRES_(USER|DB)=' "${ENV_FILE}" 2>/dev/null || true)
+  source <(grep -E '^(POSTGRES_(USER|DB)|BACKUP_REMOTE|BACKUP_KEEP_DAYS)=' "${ENV_FILE}" 2>/dev/null || true)
   local pg_user="${POSTGRES_USER:-trivioq}"
   local pg_db="${POSTGRES_DB:-trivioq}"
+  local keep_days="${BACKUP_KEEP_DAYS:-14}"
 
-  docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgres \
-    pg_dump -U "${pg_user}" "${pg_db}" > "${backup_file}"
+  # pipefail (set above) makes a failed pg_dump fail the whole pipeline.
+  if ! docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}" exec -T postgres \
+    pg_dump -U "${pg_user}" "${pg_db}" | gzip > "${backup_file}"; then
+    rm -f "${backup_file}"
+    die "pg_dump failed — no backup was written."
+  fi
 
   local size
   size=$(du -sh "${backup_file}" | cut -f1)
   success "Backup saved: ${backup_file} (${size})"
-  info "To restore: docker compose exec -T postgres psql -U ${pg_user} ${pg_db} < ${backup_file}"
+  info "To restore: gunzip -c ${backup_file} | docker compose exec -T postgres psql -U ${pg_user} ${pg_db}"
+
+  # Off-host copy. Set BACKUP_REMOTE in .env.docker to an rclone destination, e.g.
+  #   BACKUP_REMOTE=r2:trivioq-backups     (Cloudflare R2 / S3 / Backblaze B2 / Google Drive ...)
+  # Configure it once with `rclone config`. Without it, backups only exist on this host.
+  if [[ -n "${BACKUP_REMOTE:-}" ]]; then
+    command -v rclone &>/dev/null || die "BACKUP_REMOTE is set but rclone is not installed."
+    info "Uploading to ${BACKUP_REMOTE} ..."
+    rclone copy "${backup_file}" "${BACKUP_REMOTE}" || die "Off-host upload failed (local backup kept at ${backup_file})."
+    success "Off-host copy complete."
+  else
+    warn "BACKUP_REMOTE is not set — this backup exists only on this machine."
+  fi
+
+  # Local retention
+  find "${BACKUP_DIR}" -name 'trivioq_*.sql*' -type f -mtime "+${keep_days}" -delete 2>/dev/null || true
 }
 
 cmd_shell() {

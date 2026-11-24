@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { env } from 'env';
 
 // ---------------------------------------------------------------------------
@@ -13,10 +13,14 @@ import { env } from 'env';
 // ---------------------------------------------------------------------------
 
 const STATE_COOKIE = 'tq_oauth_state';
+const REFERRAL_COOKIE = 'tq_referral';
 const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+// Referral codes are short codes (or legacy user UUIDs); reject anything else before storing it.
+const REFERRAL_RE = /^[A-Za-z0-9-]{1,64}$/;
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(req: NextRequest): Promise<NextResponse> {
   const state = crypto.randomUUID();
+  const referral = req.nextUrl.searchParams.get('referral');
 
   const params = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID,
@@ -37,6 +41,11 @@ export async function GET(): Promise<NextResponse> {
     maxAge: 60 * 10, // 10 minutes
     path: '/',
   });
+
+  // Carry the invite code across the Google round trip so a new account is attributed to its referrer.
+  if (referral && REFERRAL_RE.test(referral)) {
+    response.cookies.set(REFERRAL_COOKIE, referral, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', maxAge: 60 * 10, path: '/' });
+  }
 
   return response;
 }

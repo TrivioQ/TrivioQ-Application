@@ -36,6 +36,6 @@ Single source of truth for types and pure helpers shared by API, web and mobile.
 | `MIN_CATEGORIES` (30) | Onboarding minimum |
 | `localHHMMToUtc`, `utcHHMMToLocal`, `windowIsoToLocalHHMM` | Active-window conversion between local time and the API's UTC time-of-day |
 | `STREAK_MILESTONES`, `reachedStreakMilestone` | Milestone detection (3, 7, 14, 30, 50, 100, 200, 365) |
-| `buildInviteLink` | `<web>/signup?referral=<userId>` |
+| `buildInviteLink` | `<web>/signup?referral=<referralCode>` |
 
 > The `SubscriptionTier` and `NotificationType` enums in shared-types lag behind the Prisma enums (no `TRIAL`; notification types without `SOCIAL_ACTIVITY` / `STREAK_REMINDER`). Prefer the Prisma enums on the server and keep both in sync when adding values.

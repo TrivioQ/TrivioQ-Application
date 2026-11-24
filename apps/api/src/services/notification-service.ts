@@ -3,6 +3,7 @@ import { NotificationType, NotificationAudience, NotificationChannel, Notificati
 import { Queue } from 'bullmq';
 import Redis from 'ioredis';
 import * as admin from 'firebase-admin';
+import { sendPushToUser } from './push-service';
 
 // Initialize Firebase Admin for FCM
 try {
@@ -100,7 +101,6 @@ export class NotificationService {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       select: {
-        devicePushToken: true,
         notificationPreferences: true,
       },
     });
@@ -117,13 +117,8 @@ export class NotificationService {
       return { notification, userNotification, fcmSuccess: false };
     }
 
-    // Send FCM push notification
-    if (!user.devicePushToken) {
-      console.log(`[NotificationService] No push token for user ${userId} — skipping FCM`);
-      return { notification, userNotification, fcmSuccess: false };
-    }
-
-    const message: admin.messaging.Message = {
+    // Send FCM push to every registered device of the user
+    const payload = {
       notification: {
         title: '🚨 New TrivioQ Drop!',
         body: `A ${capitalizedDifficulty} ${category} question is waiting. You have ${dropExpiryMinutes} minutes.`,
@@ -133,40 +128,22 @@ export class NotificationService {
         expirationTimestamp: expirationTime.getTime().toString(),
         type: 'TRIVIA_DROP',
       },
-      token: user.devicePushToken,
     };
 
-    try {
-      const response = await admin.messaging().send(message);
-      console.log(`[NotificationService] FCM sent for drop ${dropId}:`, response);
-
-      // Update user notification with delivery status
-      await prisma.userNotification.update({
-        where: { id: userNotification.id },
-        data: { pushDelivered: true },
-      });
-
-      return { notification, userNotification, fcmSuccess: true };
-    } catch (error: any) {
-      console.error(`[NotificationService] FCM failed for user ${userId}:`, error);
-
-      // Handle invalid token
-      if (error.code === 'messaging/invalid-registration-token' || error.code === 'messaging/registration-token-not-registered') {
-        await prisma.user.update({
-          where: { id: userId },
-          data: { devicePushToken: null },
-        });
-        console.log(`[NotificationService] Cleared stale push token for user ${userId}`);
-      }
-
-      // Update notification status
-      await prisma.userNotification.update({
-        where: { id: userNotification.id },
-        data: { pushDelivered: false },
-      });
-
-      return { notification, userNotification, fcmSuccess: false, error };
+    const result = await sendPushToUser(userId, payload);
+    if (result.attempted === 0) {
+      console.log(`[NotificationService] No push token for user ${userId} — skipping FCM`);
     }
+    const delivered = result.sent > 0;
+    console.log(`[NotificationService] FCM for drop ${dropId}: ${result.sent}/${result.attempted} device(s), ${result.removed} stale removed`);
+
+    await prisma.userNotification.update({
+      where: { id: userNotification.id },
+      data: { pushDelivered: delivered },
+    });
+
+    const error = !delivered && result.attempted > 0 ? new Error(`FCM delivery failed on all ${result.attempted} device(s)`) : undefined;
+    return { notification, userNotification, fcmSuccess: delivered, error };
   }
 
   /**

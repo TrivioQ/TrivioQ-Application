@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, typecheck, build API
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Prisma only needs syntactically valid URLs to generate the client.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      DATABASE_DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # version comes from "packageManager" in package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm --filter @trivioq/database exec prisma generate
+
+      - name: Validate Prisma schema
+        run: pnpm --filter @trivioq/database exec prisma validate
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck (same as the pre-commit hook)
+        run: pnpm -r --filter="!@trivioq/shared-types" exec tsc --noEmit
+
+      - name: Build API
+        run: pnpm --filter api build
+
+      - name: Tests
+        run: pnpm test
+
+  mobile-bundle:
+    name: Mobile production bundle (Hermes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Only the Metro/Hermes build runs here — no API is contacted.
+      EXPO_PUBLIC_API_URL: http://localhost:3013
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Dependencies match the installed Expo SDK
+        run: pnpm --filter mobile exec expo install --check
+
+      # Compiles the app to Hermes bytecode exactly like a store build. This catches dependencies that only
+      # break in production (e.g. a package using top-level `await`), which dev mode and tsc never see.
+      - name: Export production bundles (iOS + Android)
+        run: pnpm --filter mobile exec expo export --platform ios --platform android --output-dir "$RUNNER_TEMP/mobile-export"
+

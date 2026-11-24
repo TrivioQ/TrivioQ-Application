@@ -140,7 +140,9 @@
       "email": "Email",
       "dateOfBirth": "Date of Birth",
       "subscriptionTier": "Subscription Tier",
-      "currentStreak": "Current Streak"
+      "currentStreak": "Current Streak",
+      "referredBy": "Referred By",
+      "referrals": "Referrals"
     },
     "actions": {
       "openMenu": "Open menu",
@@ -226,7 +228,8 @@
       "weeklyHistory": "Weekly History",
       "monthlyHistory": "Monthly History",
       "dropsHistory": "Drops History",
-      "auditTrail": "Audit Trail"
+      "auditTrail": "Audit Trail",
+      "referrals": "Referrals"
     },
     "dropsHistory": {
       "title": "Drops History",
@@ -258,6 +261,37 @@
       "selectChoiceError": "Please select a choice to override.",
       "overrideSuccess": "Drop response overridden successfully.",
       "overrideError": "Failed to override drop response."
+    },
+    "referralFilter": {
+      "label": "Referral filter",
+      "all": "All referrals",
+      "referred": "Referred users",
+      "referrer": "Referrers",
+      "heavy": "Heavy referrers (5+)",
+      "atCap": "At reward cap"
+    },
+    "referralsTab": {
+      "loading": "Loading referrals...",
+      "loadFailed": "Failed to load referral details.",
+      "referralCode": "Referral code",
+      "invited": "People invited",
+      "pendingCount": "{count} awaiting reward",
+      "rewardsEarned": "Rewards earned",
+      "atCap": "At reward cap",
+      "referredByTitle": "Referred by",
+      "referredByDescription": "The user whose invite this account signed up with.",
+      "notReferred": "This user was not referred by anyone.",
+      "referredOn": "Signed up {date}",
+      "referralsTitle": "People referred",
+      "referralsDescription": "Users who signed up with this user's referral code. A referral is rewarded once, when the referred user reaches the streak target.",
+      "noReferrals": "This user has not referred anyone.",
+      "user": "User",
+      "signedUp": "Signed up",
+      "streak": "Streak",
+      "status": "Status",
+      "rewardedAt": "Rewarded on",
+      "pending": "Pending",
+      "rewarded": "Rewarded"
     }
   },
   "questions": {

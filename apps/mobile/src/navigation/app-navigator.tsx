@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Platform } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQuery } from '@tanstack/react-query';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -32,18 +32,27 @@ import OnboardingScreen from '../screens/onboarding-screen';
 import { fetchFriendships } from '../api/friendships';
 import { queryKeys, useMe } from '../api/queries';
 import apiClient from '../api/client';
+import ReactivateScreen from '../screens/reactivate-screen';
+import { AppStatusScreen } from '../components/app-status-screen';
+import { checkAppVersion, useAppStatus } from '../lib/app-status';
+import { PushPrompt } from '../components/push-prompt';
+import { hideSplash } from '../lib/splash';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export type RootStackParamList = {
-  Auth: undefined;
+  Auth: NavigatorScreenParams<AuthStackParamList>;
   Onboarding: undefined;
-  Main: undefined;
+  Main: NavigatorScreenParams<RootTabParamList>;
 };
 
 export type AuthStackParamList = {
   Login: undefined;
   Signup: undefined;
+  // Public legal content — reachable before sign-up (consent) and from the login screen.
+  Terms: undefined;
+  Privacy: undefined;
+  FAQ: undefined;
 };
 
 export type HomeStackParamList = {
@@ -176,8 +185,8 @@ function MainTabNavigator() {
   // Badge counts: pending friend requests and unread notifications.
   const { data: friendships } = useQuery({ queryKey: queryKeys.friendships, queryFn: fetchFriendships, refetchInterval: 60_000 });
   const { data: unread } = useQuery({
-    queryKey: ['notifications-unread'],
-    queryFn: async () => (await apiClient.get('/v1/notifications/inbox?limit=1')).data.unreadCount as number,
+    queryKey: queryKeys.notificationsUnread,
+    queryFn: async () => (await apiClient.get<{ unreadCount: number }>('/v1/notifications/unread-count')).data.unreadCount,
     refetchInterval: 60_000,
   });
   const incoming = friendships?.incomingRequests.length ?? 0;
@@ -254,10 +263,16 @@ function MainTabNavigator() {
 const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 
 function AuthStackNavigator() {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
+  const legalHeader = { headerShown: true, headerStyle: { backgroundColor: colors.bgSecondary }, headerTintColor: colors.textPrimary, headerTitleStyle: { fontWeight: '800' as const } };
   return (
     <AuthStack.Navigator screenOptions={{ headerShown: false }}>
       <AuthStack.Screen name="Login" component={LoginScreen} />
       <AuthStack.Screen name="Signup">{({ navigation }) => <SignupScreen onNavigateToLogin={() => navigation.navigate('Login')} />}</AuthStack.Screen>
+      <AuthStack.Screen name="Terms" component={TermsScreen} options={{ ...legalHeader, title: t('profile.terms') }} />
+      <AuthStack.Screen name="Privacy" component={PrivacyScreen} options={{ ...legalHeader, title: t('profile.privacy') }} />
+      <AuthStack.Screen name="FAQ" component={FaqScreen} options={{ ...legalHeader, title: t('profile.faq') }} />
     </AuthStack.Navigator>
   );
 }
@@ -266,17 +281,46 @@ const RootStack = createNativeStackNavigator<RootStackParamList>();
 
 function SignedInNavigator() {
   const { data: me, isLoading } = useMe();
-  if (isLoading && !me) return null; // splash stays up while the profile loads
+  const waiting = isLoading && !me; // the native splash stays up while the profile loads
+  useEffect(() => {
+    if (!waiting) hideSplash();
+  }, [waiting]);
+  if (waiting) return null;
 
-  return <RootStack.Navigator screenOptions={{ headerShown: false }}>{me && me.onboardingComplete === false ? <RootStack.Screen name="Onboarding" component={OnboardingScreen} /> : <RootStack.Screen name="Main" component={MainTabNavigator} />}</RootStack.Navigator>;
+  const onboarding = !!me && me.onboardingComplete === false;
+  return (
+    <>
+      <RootStack.Navigator screenOptions={{ headerShown: false }}>{onboarding ? <RootStack.Screen name="Onboarding" component={OnboardingScreen} /> : <RootStack.Screen name="Main" component={MainTabNavigator} />}</RootStack.Navigator>
+      {/* Asks for notification permission once, after onboarding, with context (see components/push-prompt.tsx). */}
+      {me && !onboarding && <PushPrompt />}
+    </>
+  );
 }
 
 export function AppNavigator() {
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, pendingDeletion } = useAuth();
+  const appStatus = useAppStatus();
+
+  // Ask the API once at launch whether this build is still supported (the API client also flips
+  // this on any 426 / 503 MAINTENANCE response, so a build retired mid-session is caught too).
+  useEffect(() => {
+    checkAppVersion();
+  }, []);
+
+  // Signed-out, blocked and "reactivate" states have nothing more to load, so drop the splash.
+  const nothingToLoad = !isLoading && (!user || pendingDeletion);
+  useEffect(() => {
+    if (nothingToLoad || appStatus.kind !== 'ok') hideSplash();
+  }, [nothingToLoad, appStatus.kind]);
+
+  if (appStatus.kind !== 'ok') return <AppStatusScreen status={appStatus} />;
 
   if (isLoading) {
     return null; // Or a splash/loading screen
   }
+
+  // Signed in but the account is in its 30-day deletion grace period.
+  if (user && pendingDeletion) return <ReactivateScreen />;
 
   if (user) return <SignedInNavigator />;
 

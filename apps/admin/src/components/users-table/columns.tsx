@@ -25,6 +25,10 @@ export type UserRow = {
   activeWindowStart: Date;
   activeWindowEnd: Date;
   onDemandTokens: number;
+  /** Present on the users list: how many users this user referred. */
+  _count?: { referralsMade: number };
+  /** Present on the users list: who referred this user, and whether that referral has been rewarded. */
+  referralReceived?: { status: 'PENDING' | 'REWARDED'; referrer: { username: string } } | null;
 };
 
 function SortIcon({ sorted }: { sorted: false | 'asc' | 'desc' }) {
@@ -64,6 +68,26 @@ function SubscriptionTierHeader({ column }: { column: Column<UserRow, unknown> }
 function CurrentStreakHeader({ column }: { column: Column<UserRow, unknown> }) {
   const t = useTranslations('users');
   return <SortableColumnHeader column={column}>{t('columns.currentStreak')}</SortableColumnHeader>;
+}
+
+function ReferralsHeader({ column }: { column: Column<UserRow, unknown> }) {
+  const t = useTranslations('users');
+  return <SortableColumnHeader column={column}>{t('columns.referrals')}</SortableColumnHeader>;
+}
+
+function ReferredByHeader() {
+  const t = useTranslations('users');
+  return <>{t('columns.referredBy')}</>;
+}
+
+function ReferredByCell({ referral }: { referral: UserRow['referralReceived'] }) {
+  const locale = useLocale();
+  if (!referral) return <span className="text-muted-foreground">—</span>;
+  return (
+    <Link href={`/${locale}/users/${referral.referrer.username}`} className="font-medium hover:underline text-primary">
+      {referral.referrer.username}
+    </Link>
+  );
 }
 
 function UsernameCell({ username }: { username: string }) {
@@ -108,6 +132,17 @@ export const columns: ColumnDef<UserRow>[] = [
   {
     accessorKey: 'currentStreak',
     header: ({ column }) => <CurrentStreakHeader column={column} />,
+  },
+  {
+    id: 'referredBy',
+    header: () => <ReferredByHeader />,
+    enableSorting: false,
+    cell: ({ row }) => <ReferredByCell referral={row.original.referralReceived} />,
+  },
+  {
+    id: 'referrals',
+    accessorFn: (row) => row._count?.referralsMade ?? 0,
+    header: ({ column }) => <ReferralsHeader column={column} />,
   },
   {
     id: 'actions',

@@ -1,11 +1,13 @@
 import React, { useLayoutEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator, Image } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useConfirm } from '../components/confirm-modal';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/auth-context';
-import { useMe } from '../api/queries';
+import { api, queryKeys, useMe } from '../api/queries';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner-native';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { NotificationBell } from '../components/notification-bell';
@@ -28,23 +30,46 @@ export default function ProfileScreen({ navigation }: any) {
   const confirm = useConfirm();
   const { colors } = useTheme();
   const styles = React.useMemo(() => createStyles(colors), [colors]);
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const [uploading, setUploading] = useState(false);
+  const { data, isLoading } = useMe();
 
   const handlePickPhoto = async () => {
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) return;
+    if (!permission.granted) {
+      toast.error(t('profile.photoPermission'));
+      return;
+    }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
       allowsEditing: true,
       aspect: [1, 1],
-      quality: 0.8,
+      quality: 0.5, // a 1:1 crop at half quality stays well under the 2 MB server limit
     });
-    if (!result.canceled && result.assets[0]) {
-      setPhotoUri(result.assets[0].uri);
+    const asset = !result.canceled ? result.assets[0] : undefined;
+    if (!asset) return;
+
+    setUploading(true);
+    try {
+      // The picker re-encodes to JPEG (or PNG for some sources); read the real bytes so the signed
+      // size and type match exactly what we upload.
+      const blob = await (await fetch(asset.uri)).blob();
+      const contentType = blob.type || 'image/jpeg';
+      const { uploadUrl, key, headers } = await api.avatarUploadUrl(contentType, blob.size);
+      const put = await fetch(uploadUrl, { method: 'PUT', headers, body: blob });
+      if (!put.ok) throw new Error(`Upload failed (${put.status})`);
+      await api.confirmAvatar(key);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.me });
+      toast.success(t('profile.photoUpdated'));
+    } catch (error: any) {
+      const code = error?.response?.data?.error;
+      toast.error(
+        code === 'FILE_TOO_LARGE' ? t('profile.photoTooLarge') : code === 'UNSUPPORTED_TYPE' ? t('profile.photoUnsupported') : code === 'AVATAR_UPLOAD_DISABLED' ? t('profile.photoUnavailable') : t('profile.photoFailed'),
+      );
+    } finally {
+      setUploading(false);
     }
   };
-
-  const { data, isLoading } = useMe();
 
   // Set up header right with notification bell
   useLayoutEffect(() => {
@@ -82,18 +107,16 @@ export default function ProfileScreen({ navigation }: any) {
       {/* Avatar + name */}
       <View style={styles.avatarSection}>
         {/* Avatar with camera overlay */}
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('profile.changePhoto')} style={styles.avatarWrapper} onPress={handlePickPhoto} activeOpacity={0.85}>
-          {photoUri ? (
-            <Image source={{ uri: photoUri }} style={styles.avatarImage} />
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('profile.changePhoto')} style={styles.avatarWrapper} onPress={handlePickPhoto} disabled={uploading} activeOpacity={0.85}>
+          {data?.profilePicture ? (
+            <Image source={{ uri: data.profilePicture }} style={styles.avatarImage} accessibilityIgnoresInvertColors />
           ) : (
             <View style={styles.avatar}>
               <Text style={styles.avatarText}>{initials}</Text>
             </View>
           )}
           {/* Camera edit icon overlay */}
-          <View style={styles.cameraOverlay}>
-            <Ionicons name="camera" size={14} color={colors.onAccent} />
-          </View>
+          <View style={styles.cameraOverlay}>{uploading ? <ActivityIndicator size="small" color={colors.onAccent} /> : <Ionicons name="camera" size={14} color={colors.onAccent} />}</View>
         </TouchableOpacity>
         <Text style={styles.displayName}>{data?.displayName ?? data?.username ?? t('common.dashPlaceholder')}</Text>
         <Text style={styles.email}>{data?.email}</Text>

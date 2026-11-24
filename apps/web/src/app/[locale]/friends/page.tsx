@@ -36,7 +36,8 @@ export default function FriendsPage() {
     enabled: activeTab === 'find' && debounced.length >= 2,
   });
 
-  const inviteLink = me && typeof window !== 'undefined' ? buildInviteLink(window.location.origin, me.id) : null;
+  const { data: referral } = useQuery({ queryKey: ['referrals'], queryFn: api.referrals, enabled: !!me });
+  const inviteLink = me && typeof window !== 'undefined' ? buildInviteLink(window.location.origin, (me as any).referralCode ?? me.id) : null;
 
   const copyInvite = async () => {
     if (!inviteLink) return;
@@ -66,6 +67,27 @@ export default function FriendsPage() {
           <button onClick={shareInvite} className="rounded-md bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-sm font-medium text-white">
             {t('shareInvite')}
           </button>
+        </div>
+      )}
+      {referral && (
+        <div className="mt-4 border-t border-indigo-200 dark:border-indigo-500/30 pt-3">
+          <p className="text-sm text-gray-600 dark:text-gray-400">{t('referralRule', { count: referral.streakTarget })}</p>
+          <dl className="mt-2 grid grid-cols-3 gap-3 text-center">
+            <div>
+              <dt className="text-xs text-gray-500 dark:text-gray-400">{t('referralInvited')}</dt>
+              <dd className="text-lg font-bold text-gray-900 dark:text-white">{referral.invitedCount}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-gray-500 dark:text-gray-400">{t('referralPending')}</dt>
+              <dd className="text-lg font-bold text-gray-900 dark:text-white">{referral.pendingCount}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-gray-500 dark:text-gray-400">{t('referralRewarded')}</dt>
+              <dd className="text-lg font-bold text-gray-900 dark:text-white">
+                {referral.rewardedCount}/{referral.maxRewards}
+              </dd>
+            </div>
+          </dl>
         </div>
       )}
     </div>

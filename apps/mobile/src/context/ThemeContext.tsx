@@ -16,7 +16,7 @@ const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
   const [theme, setThemeState] = useState<Theme>('system');
-  const [systemColorScheme, setSystemColorScheme] = useState<ColorSchemeName>(Appearance.getColorScheme());
+  const [systemColorScheme, setSystemColorScheme] = useState<ColorSchemeName | null | undefined>(Appearance.getColorScheme());
 
   useEffect(() => {
     // Load theme from async storage on mount
@@ -49,7 +49,8 @@ export const ThemeProvider = ({ children }: { children: React.ReactNode }) => {
     }
   };
 
-  const colorScheme = theme === 'system' ? systemColorScheme || 'light' : theme;
+  // React Native 0.83 can also report 'unspecified'; treat anything but 'dark' as light.
+  const colorScheme: 'light' | 'dark' = theme === 'system' ? (systemColorScheme === 'dark' ? 'dark' : 'light') : theme;
   const colors = colorScheme === 'dark' ? darkColors : lightColors;
 
   return <ThemeContext.Provider value={{ theme, setTheme, colorScheme, colors }}>{children}</ThemeContext.Provider>;

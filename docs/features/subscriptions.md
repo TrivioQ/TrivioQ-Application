@@ -15,7 +15,9 @@
 
 Every change is recorded in `UserSubscriptionHistory` with a `source`: `PURCHASE`, `VAULT_ACTIVATION`, `ADMIN_GRANT`, `LEADERBOARD`, `TRIAL`.
 
-> **Expiry behaviour:** no job in the codebase downgrades a `PREMIUM` row when `subscriptionExpiresAt` passes. The expiry cron only sends reminders (7/3/1 days), and the planner chooses the daily limit from `subscriptionTier`. Plan for this if you rely on trial expiry.
+> **Expiry behaviour:** the hourly **Subscription Expiry Downgrade** cron sets `PREMIUM`, `PLUS` and `TRIAL` rows whose `subscriptionExpiresAt` is in the past back to `FREE` (clearing the expiry) and records a `UserSubscriptionHistory` row with source `EXPIRY`. Rows **without** an expiry date (permanent admin grants) are never touched. The reminder cron still warns 7/3/1 days before expiry.
+
+> **Mobile release:** the first iOS/Android release is **free-only** — the upgrade link to the web checkout and the plan comparison were removed from the subscription screen (App Store guideline 3.1.1). Users still see their status and can spend earned tokens on the vault; the screen points free users at the referral program. In-app purchase (e.g. RevenueCat) is a later, separate piece of work.
 
 ## On-demand tokens and the vault
 
@@ -24,7 +26,7 @@ Every change is recorded in `UserSubscriptionHistory` with a `source`: `PURCHASE
 **Earning tokens**
 
 - Weekly `BonusPlan` with `rewardType = PREMIUM_DAYS` pays tokens to top weekly players (see [Scoring](scoring-and-leaderboards.md)).
-- Referral reward: 1 token to the referrer when a referred friend reaches a 3-streak (`checkReferralStreak`, currently not wired into the answer flow — see [Streaks](streaks.md)).
+- Referral reward: 1 token to the referrer, once per referral, when the referred friend reaches the streak target (default 3 correct answers in a row), subject to an account-age gate and a per-referrer cap — see [Streaks](streaks.md#referral-reward).
 - Admin adjustments.
 
 **Spending tokens — `POST /v1/subscriptions/activate-vault`**

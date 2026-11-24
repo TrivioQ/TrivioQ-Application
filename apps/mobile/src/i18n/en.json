@@ -19,7 +19,9 @@
     "light": "Light",
     "dark": "Dark",
     "system": "System",
-    "offline": "You're offline — showing saved data"
+    "offline": "You're offline — showing saved data",
+    "savedOffline": "You're offline — this will sync when you reconnect.",
+    "tryAgain": "Try again"
   },
   "home": {
     "welcome": "Welcome to TrivioQ!",
@@ -141,7 +143,16 @@
     "premiumTier": "⭐ Premium",
     "plusTier": "✨ Plus",
     "accountSecurity": "Account & security",
-    "changePhoto": "Change profile photo"
+    "changePhoto": "Change profile photo",
+    "removePhoto": "Remove photo",
+    "photoUploading": "Uploading…",
+    "photoUpdated": "Profile photo updated.",
+    "photoRemoved": "Profile photo removed.",
+    "photoFailed": "Couldn't update your photo. Please try again.",
+    "photoTooLarge": "That image is too large (2 MB maximum).",
+    "photoUnsupported": "Use a JPEG, PNG or WebP image.",
+    "photoUnavailable": "Profile photos aren't available right now.",
+    "photoPermission": "Allow photo access in Settings to choose a profile picture."
   },
   "notifications": {
     "title": "Notifications",
@@ -337,7 +348,13 @@
     "socialProof": "Join {{learners}} learners · {{answered}} questions answered",
     "sendResetLink": "Send reset link",
     "resetSent": "If an account exists for that email, a reset link is on its way.",
-    "invalidEmail": "Please enter a valid email address."
+    "invalidEmail": "Please enter a valid email address.",
+    "legalPrefix": "By continuing you agree to our ",
+    "legalAnd": " and ",
+    "termsLink": "Terms of Service",
+    "privacyLink": "Privacy Policy",
+    "referralApplied": "Invite applied — you and your friend are now connected!",
+    "referralInvalid": "That invite code wasn't recognised, so it wasn't applied."
   },
   "subscription": {
     "vaultActivatedToast_one": "✅ {{count}} premium day activated!",
@@ -373,7 +390,8 @@
       "activateButton_one": "Activate {{count}} Day",
       "activateButton_other": "Activate {{count}} Days"
     },
-    "opensWeb": "Opens the TrivioQ website"
+    "opensWeb": "Opens the TrivioQ website",
+    "earnHint": "Earn on-demand days by inviting friends — find your invite link in the Friends tab."
   },
   "friends": {
     "title": "Friends",
@@ -407,7 +425,12 @@
       "OUTGOING": "Requested",
       "INCOMING": "Wants to add you",
       "ACCEPTED": "Friends"
-    }
+    },
+    "referralRule_one": "You earn 1 on-demand token when a friend you invite answers {{count}} question correctly in a row.",
+    "referralRule_other": "You earn 1 on-demand token when a friend you invite answers {{count}} questions correctly in a row.",
+    "referralInvited": "Invited",
+    "referralPending": "Awaiting reward",
+    "referralRewarded": "Rewarded"
   },
   "legal": {
     "unavailable": "This document is currently unavailable. Please try again later."
@@ -526,5 +549,33 @@
     "summaryCategories": "{{count}} categories",
     "summaryWindow": "Drops between {{start}} and {{end}}",
     "summaryTrial": "7-day Premium trial"
+  },
+  "appStatus": {
+    "updateTitle": "Update required",
+    "updateBody": "This version of TrivioQ is no longer supported. Please update to keep playing.",
+    "updateBodyVersion": "This version of TrivioQ is no longer supported (version {{min}} or newer is required). Please update to keep playing.",
+    "updateButton": "Update TrivioQ",
+    "maintenanceTitle": "We'll be right back",
+    "maintenanceBody": "TrivioQ is down for maintenance. Please try again shortly.",
+    "retry": "Try again"
+  },
+  "reactivate": {
+    "title": "Welcome back",
+    "body": "Your account is scheduled for deletion. Reactivate it to keep your streak, score and friends — or sign out to let the deletion go ahead.",
+    "button": "Reactivate my account",
+    "signOut": "Sign out",
+    "success": "Welcome back! Your account is active again.",
+    "failed": "Couldn't reactivate your account. Please try again."
+  },
+  "pushPrompt": {
+    "title": "Never miss a drop",
+    "body": "TrivioQ sends you a question at random moments through the day. Turn on notifications so you can answer before it expires — you can change this any time in Preferences.",
+    "enable": "Turn on notifications",
+    "notNow": "Not now"
+  },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "body": "TrivioQ ran into an unexpected problem. The error has been reported.",
+    "retry": "Try again"
   }
 }

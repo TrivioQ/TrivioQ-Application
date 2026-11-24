@@ -61,16 +61,20 @@ sudo usermod -aG docker $USER
 AutomationServer (192.168.0.101)
 │
 └── trivioq-network (Docker bridge)
-    ├── postgres:5432     ← PostgreSQL 16-alpine  (persistent volume)
-    ├── redis:6379        ← Redis 7-alpine         (persistent volume)
-    ├── migrate           ← One-shot Prisma migrate runner (exits on success)
-    ├── api:3013          ← Express REST API
-    ├── worker-cron       ← Background cron worker (bonuses, drop planner)
-    ├── worker-scheduler  ← Advanced drop scheduler
-    ├── worker-dispatcher ← Push notification dispatcher
-    ├── worker-drop       ← Trivia drop processor
-    ├── web:3011          ← Next.js 14 user-facing app
-    └── admin:3012        ← Next.js 16 admin dashboard
+    ├── postgres:5432      ← PostgreSQL 16-alpine  (persistent volume, 127.0.0.1 only)
+    ├── pgbouncer:6432     ← Connection pooler, transaction mode (127.0.0.1 only)
+    ├── redis:6379         ← Redis 7-alpine, password-protected (persistent volume, 127.0.0.1 only)
+    ├── migrate            ← One-shot Prisma migrate runner (exits on success)
+    ├── api:3013           ← Express REST API
+    ├── worker-cron        ← Cron worker (drop planner, bonuses, reminders, account deletion)
+    ├── worker-dispatcher  ← Dispatches scheduled notifications
+    ├── worker-drop        ← Trivia drop processor
+    ├── worker-notification← Push / web-push delivery (FCM, VAPID)
+    ├── worker-email       ← Email delivery (SendGrid)
+    ├── worker-ingestion:3014 ← AI PDF-ingestion runner
+    ├── web:3011           ← Next.js 14 user-facing app
+    ├── admin:3012         ← Next.js 16 admin dashboard
+    └── glitchtip-* / tunnel  ← Optional (compose profiles `glitchtip`, `tunnel`)
 ```
 
 ### Container Responsibilities
@@ -85,8 +89,10 @@ AutomationServer (192.168.0.101)
 *   **`admin`**: Next.js 16 admin dashboard for question management and system diagnostics.
 
 #### Background Workers
-*   **`worker-scheduler`**: Runs a cron scheduler every minute to check if users are inside active windows and determines if they should receive a new trivia question drop.
-*   **`worker-dispatcher`**: Push notification dispatcher. Pulls jobs from the `dispatch-notifications` queue and uses Firebase Cloud Messaging (FCM) to send push notifications.
+*   **`worker-dispatcher`**: Dispatches scheduled notifications.
+*   **`worker-notification`**: Delivers mobile pushes (Firebase Cloud Messaging) and Web Push.
+*   **`worker-email`**: Sends transactional email through SendGrid.
+*   **`worker-ingestion`**: Runs the AI PDF-ingestion pipeline (see [AI ingestion](features/ai-ingestion.md)).
 *   **`worker-drop`**: Processes scheduled drops. It handles question selection logic (standard randomized weight selection or mistakes-based mastery logic), database entries, and queueing notifications.
 *   **`worker-cron`**: Processes weekly/monthly leaderboard updates, bonus distributions, and periodic cleanup tasks.
 
@@ -177,6 +183,7 @@ DATABASE_URL=postgresql://trivioq:CHANGE_ME@postgres:5432/trivioq?schema=public
 PORT=3013
 REDIS_HOST=redis
 REDIS_PORT=6379
+REDIS_PASSWORD=                 # ← REQUIRED. `openssl rand -hex 24`. compose builds REDIS_URL from it
 FIREBASE_SERVICE_ACCOUNT_PATH=/secrets/firebase-service-account.json
 GEMINI_API_KEY=                 # ← from Google AI Studio
 ENABLE_SENTRY=false
@@ -302,9 +309,11 @@ docker compose ps
 # trivioq-migrate            exited (0)          ← intentional: one-shot
 # trivioq-api                running (healthy)
 # trivioq-worker-cron        running
-# trivioq-worker-scheduler   running
 # trivioq-worker-dispatcher  running
 # trivioq-worker-drop        running
+# trivioq-worker-notification running
+# trivioq-worker-email       running
+# trivioq-worker-ingestion   running (healthy)
 # trivioq-web                running (healthy)
 # trivioq-admin              running (healthy)
 
@@ -362,11 +371,14 @@ docker compose exec api npx prisma studio --port 5555
 # Connect to PostgreSQL directly
 docker compose exec postgres psql -U trivioq -d trivioq
 
-# Create a database backup
-docker compose exec postgres pg_dump -U trivioq trivioq > backup_$(date +%Y%m%d_%H%M%S).sql
+# Create a compressed database backup (and upload it off-host when BACKUP_REMOTE is set)
+./scripts/deploy.sh backup
 
 # Restore from backup
-docker compose exec -T postgres psql -U trivioq trivioq < backup_YYYYMMDD_HHMMSS.sql
+gunzip -c backups/trivioq_YYYYMMDD_HHMMSS.sql.gz | docker compose exec -T postgres psql -U trivioq trivioq
+
+# Schedule it (crontab -e): daily at 03:15
+# 15 3 * * * cd /path/to/TrivioQ && ./scripts/deploy.sh backup >> backups/backup.log 2>&1
 ```
 
 > [!WARNING]
@@ -470,11 +482,14 @@ docker volume ls | grep trivioq
 
 | Service | Container Port | Host Port | Accessible At |
 |---------|---------------|-----------|---------------|
-| PostgreSQL | 5432 | 5432 | `192.168.0.101:5432` |
-| Redis | 6379 | 6379 | `192.168.0.101:6379` |
+| PostgreSQL | 5432 | 127.0.0.1:5432 | Server-local only (use an SSH tunnel: `ssh -L 5432:127.0.0.1:5432 <host>`) |
+| PgBouncer | 6432 | 127.0.0.1:6432 | Server-local only |
+| Redis | 6379 | 127.0.0.1:6379 | Server-local only, requires `REDIS_PASSWORD` |
 | API | 3013 | 3013 | `http://192.168.0.101:3013` |
 | Web App | 3011 | 3011 | `http://192.168.0.101:3011` |
 | Admin Dashboard | 3012 | 3012 | `http://192.168.0.101:3012` |
+
+> **Security:** Postgres, PgBouncer and Redis are published on the loopback interface only, so they are not reachable from the network, and Redis additionally requires `REDIS_PASSWORD`. Upgrading an existing deployment: add `REDIS_PASSWORD` to `.env.docker`, then `docker compose up -d` (Redis restarts with the password and every service picks up the new `REDIS_URL`). Anything that connected to these ports from another machine must use an SSH tunnel instead. Also keep a host firewall in front of ports 3011–3013.
 
 > **Note:** For a production deployment, add an Nginx or Caddy reverse proxy in front of ports 80/443 that routes by domain name instead of exposing these ports directly.
 
@@ -495,8 +510,8 @@ docker compose logs -f
 # Restart one service
 docker compose restart api
 
-# DB backup
-docker compose exec postgres pg_dump -U trivioq trivioq > backup.sql
+# DB backup (gzip + optional off-host copy)
+./scripts/deploy.sh backup
 
 # Stop (keep data)
 docker compose down

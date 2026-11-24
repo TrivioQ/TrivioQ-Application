@@ -55,12 +55,23 @@ export async function getDevicePushToken(): Promise<string | null> {
   }
 }
 
-/** Registers this device for push with the API. Returns false if not permitted. */
-export async function subscribeToPushNotifications(): Promise<boolean> {
-  const token = await getDevicePushToken();
-  if (!token) return false;
+/** Sends a token to the API for the signed-in user (this device). */
+async function registerToken(token: string): Promise<void> {
+  await apiClient.put('/v1/users/device-token', { devicePushToken: token, platform: Platform.OS === 'ios' ? 'ios' : 'android' });
+}
+
+/**
+ * Registers this device ONLY if the user has already allowed notifications — it never shows the OS
+ * permission dialog. Use this on sign-in / app start; the dialog is shown from the in-app pre-prompt
+ * (`components/push-prompt.tsx`) or the settings toggle, where the user knows why we're asking.
+ */
+export async function registerPushIfPermitted(): Promise<boolean> {
+  if (!Device.isDevice) return false;
+  const { status } = await Notifications.getPermissionsAsync();
+  if (status !== 'granted') return false;
   try {
-    await apiClient.put('/v1/users/device-token', { devicePushToken: token });
+    await ensureAndroidChannel();
+    await registerToken((await Notifications.getDevicePushTokenAsync()).data as string);
     return true;
   } catch (error) {
     console.error('Failed to register push token:', error);
@@ -68,10 +79,43 @@ export async function subscribeToPushNotifications(): Promise<boolean> {
   }
 }
 
-/** Stops pushes to this device. */
+/**
+ * FCM / APNs rotate device tokens (reinstall-restore, OS updates, token expiry). Re-register whenever
+ * the OS hands us a new one, otherwise pushes silently stop. Returns an unsubscribe function.
+ */
+export function listenForPushTokenChanges(): () => void {
+  const subscription = Notifications.addPushTokenListener(({ data }) => {
+    registerToken(data as string).catch((error) => console.error('Failed to re-register rotated push token:', error));
+  });
+  return () => subscription.remove();
+}
+
+/** Registers this device for push with the API, asking for permission if needed. Returns false if not permitted. */
+export async function subscribeToPushNotifications(): Promise<boolean> {
+  const token = await getDevicePushToken();
+  if (!token) return false;
+  try {
+    await registerToken(token);
+    return true;
+  } catch (error) {
+    console.error('Failed to register push token:', error);
+    return false;
+  }
+}
+
+/**
+ * Stops pushes to THIS device only (the account may be signed in elsewhere). Call it BEFORE signing out,
+ * while the request can still authenticate. Does not prompt for permission.
+ */
 export async function unsubscribeFromPushNotifications(): Promise<boolean> {
   try {
-    await apiClient.put('/v1/users/device-token', { devicePushToken: null });
+    let token: string | null = null;
+    try {
+      token = (await Notifications.getDevicePushTokenAsync()).data as string;
+    } catch {
+      /* permission never granted → this device was never registered */
+    }
+    if (token) await apiClient.delete('/v1/users/device-token', { data: { devicePushToken: token } });
     return true;
   } catch (error) {
     console.error('Failed to clear push token:', error);

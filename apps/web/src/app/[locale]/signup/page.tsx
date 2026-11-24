@@ -84,7 +84,7 @@ export default function SignupPage() {
   };
 
   const handleGoogleSignup = () => {
-    signInWithGoogleSync();
+    signInWithGoogleSync(referralCode || undefined);
   };
 
   return (

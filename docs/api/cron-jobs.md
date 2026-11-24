@@ -25,6 +25,7 @@ Admin control: **Admin → Cron Jobs** shows each job, its next/last run and exe
 | Monthly Bonuses | `10 0 1 * *` | 1st, 00:10 | `distributeBonuses('MONTHLY')`: top 10 get `[10000, 6000, 4000, 3000, 2500, 2000, 1500, 1000, 750, 500]` |
 | Audit Logs Retention | `0 2 * * *` | Daily 02:00 | Deletes `AdminAuditLog` rows older than one year |
 | Account Deletion | `0 3 * * *` | Daily 03:00 | Sends 7-day warning emails; permanently deletes accounts whose grace period ended (Postgres rows + Firebase user) |
+| Subscription Expiry Downgrade | `5 * * * *` | Hourly :05 | Sets `PREMIUM`/`PLUS`/`TRIAL` users whose `subscriptionExpiresAt` has passed to `FREE` (permanent grants with no expiry are untouched) and logs an `EXPIRY` history row |
 | Subscription Expiry Reminders | `0 9 * * *` | Daily 09:00 | Notifies users whose subscription expires in 7, 3 or 1 days (once per day per user) |
 | Re-engagement Notifications | `0 10 * * *` | Daily 10:00 | Nudges users inactive for 3, 7 or 14 days (skips if one was sent in the last 2 days) |
 | AI Question Validation | `0 10 * * *` | Daily 10:00 | Runs every `PENDING` question through the AI validator → `AI-APPROVED` / `AI-REJECTED` |

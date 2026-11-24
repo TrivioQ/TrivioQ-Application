@@ -1,9 +1,8 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, StyleSheet, Linking } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import apiClient from '../api/client';
-import { env } from '../config/env';
 import { toast } from 'sonner-native';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeColors } from '../theme/colors';
@@ -138,42 +137,9 @@ export default function SubscriptionScreen() {
               <Text style={styles.badgeText}>{t('subscription.tiers.free')}</Text>
             </View>
 
-            {/* Feature comparison */}
-            <View style={styles.featureTable}>
-              {[
-                { feature: t('subscription.features.dailyDrop'), free: '✅', plus: '✅', premium: '✅' },
-                { feature: t('subscription.features.onDemand'), free: '❌', plus: t('subscription.featureValues.onePerDay'), premium: '∞' },
-                { feature: t('subscription.features.hints'), free: '❌', plus: '✅', premium: '✅' },
-                { feature: t('subscription.features.scoreHistory'), free: '❌', plus: '✅', premium: '✅' },
-                { feature: t('subscription.features.vaultDays'), free: '❌', plus: '✅', premium: '✅' },
-              ].map((row) => (
-                <View key={row.feature} style={styles.featureRow}>
-                  <Text style={styles.featureLabel}>{row.feature}</Text>
-                  <Text style={styles.featureCell}>{row.free}</Text>
-                  <Text style={[styles.featureCell, { color: colors.brand }]}>{row.plus}</Text>
-                  <Text style={[styles.featureCell, { color: colors.goldDeep }]}>{row.premium}</Text>
-                </View>
-              ))}
-              <View style={styles.featureHeaderRow}>
-                <Text style={styles.featureHeaderLabel} />
-                <Text style={styles.featureHeader}>{t('subscription.tiers.free')}</Text>
-                <Text style={[styles.featureHeader, { color: colors.brand }]}>{t('subscription.tiers.plus')}</Text>
-                <Text style={[styles.featureHeader, { color: colors.goldDeep }]}>{t('subscription.tiers.premium')}</Text>
-              </View>
-            </View>
-
-            <TouchableOpacity
-              accessibilityRole="link"
-              accessibilityHint={t('subscription.opensWeb')}
-              style={styles.upgradeButton}
-              activeOpacity={0.8}
-              onPress={() =>
-                // In-app purchases aren't implemented yet; upgrades happen on the web.
-                Linking.openURL(`${env.WEB_URL.replace(/\/+$/, '')}/subscription`)
-              }
-            >
-              <Text style={styles.upgradeButtonText}>{t('subscription.upgradeButton')}</Text>
-            </TouchableOpacity>
+            {/* Free-only release: no in-app or web purchase path (App Store guideline 3.1.1).
+                Plus days are earned through the vault, so point users at referrals instead. */}
+            <Text style={styles.metaLabel}>{t('subscription.earnHint')}</Text>
           </>
         )}
       </View>

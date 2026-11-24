@@ -4,7 +4,7 @@ import { toast } from 'sonner-native';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { BlurView } from 'expo-blur';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import { MIN_CATEGORIES, localHHMMToUtc, windowIsoToLocalHHMM, type NotificationPreferences } from '@trivioq/shared-types';
 import { useTheme, Theme } from '../context/ThemeContext';
 import { ThemeColors } from '../theme/colors';
@@ -59,6 +59,7 @@ export default function Preferences({ navigation }: any) {
 
   const notifMutation = useMutation({
     mutationFn: api.updateNotificationPrefs,
+    networkMode: 'always', // run offline too: the outbox queues it
     onMutate: async (patch) => {
       const previous = queryClient.getQueryData<NotificationPreferences>(queryKeys.notificationPrefs);
       queryClient.setQueryData(queryKeys.notificationPrefs, { ...previous, ...patch });

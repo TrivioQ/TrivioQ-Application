@@ -5,8 +5,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import apiClient from '../api/client';
+import { sendOrQueue } from '../lib/outbox';
 import { notificationTypeIcons, openNotificationTarget } from '../lib/notification-routing';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 
 interface UserNotification {
   id: string;
@@ -43,8 +44,9 @@ export default function NotificationsScreen({ navigation }: any) {
   });
 
   const markAsReadMutation = useMutation({
+    networkMode: 'always', // run offline too: the outbox queues it
     mutationFn: async (id: string) => {
-      await apiClient.post(`/v1/notifications/${id}/read`);
+      await sendOrQueue({ method: 'post', url: `/v1/notifications/${id}/read` });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
@@ -53,8 +55,9 @@ export default function NotificationsScreen({ navigation }: any) {
   });
 
   const markAllAsReadMutation = useMutation({
+    networkMode: 'always',
     mutationFn: async () => {
-      await apiClient.post('/v1/notifications/read-all');
+      await sendOrQueue({ method: 'post', url: '/v1/notifications/read-all' });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['notifications'] });

@@ -5,8 +5,8 @@
 | Section | Page (route) | Capabilities |
 | :-- | :-- | :-- |
 | — | **Dashboard** (`/`) | KPIs (total users, 30-day growth, Premium conversion, drops in the last 24 h, global accuracy), Daily Active Users chart, Category Popularity chart, Question Explorer (difficulty/age-rating distribution, filterable by category) |
-| — | **Users** (`/users`) | Server-side table with search, tier filter, sorting and pagination. Edit a user (tier + expiry, role), schedule deletion (30-day grace), view subscription history |
-| — | **User detail** (`/users/[username]`) | Stats, **drops history** tab with the ability to **override a drop's response** (requires a reason, recorded in the audit log), **friends** tab (inspect/remove friendships) |
+| — | **Users** (`/users`) | Server-side table with search, tier filter, referral filter, sorting and pagination. **Referred By** (links to the referrer) and a sortable **Referrals** count column are shown. The referral filter has `Referred users`, `Referrers`, `Heavy referrers (5+)` and `At reward cap` views — the last two are the abuse-review shortcuts. Edit a user (tier + expiry, role), schedule deletion (30-day grace), view subscription history |
+| — | **User detail** (`/users/[username]`) | Stats, **drops history** tab with the ability to **override a drop's response** (requires a reason, recorded in the audit log), **referrals** tab (the user's referral code, who referred them, everyone they referred with each referral's `Pending`/`Rewarded` status and reward date, rewards earned vs. the per-referrer cap), **friends** tab (inspect/remove friendships) |
 | Content | **Review Questions** (`/questions/review`) | Moderate AI-generated `PendingQuestion`s — see [Question moderation](question-moderation.md) |
 | Content | **Questions** (`/questions`) | CRUD for live questions with choices, categories, hint, explanation, age rating; filters |
 | Content | **Categories** (`/categories`) | CRUD, usage filter (how many questions use each) |

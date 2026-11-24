@@ -72,6 +72,19 @@ export interface PendingQuestionPayload {
   updatedAt: Date | string;
 }
 
+/** GET /v1/users/me/referrals */
+export interface ReferralStats {
+  referralCode: string | null;
+  invitedCount: number;
+  rewardedCount: number;
+  pendingCount: number;
+  /** Lifetime cap of rewarded referrals per referrer. */
+  maxRewards: number;
+  /** Correct answers in a row the invited friend needs for you to be rewarded. */
+  streakTarget: number;
+  tokensEarned: number;
+}
+
 export interface UserProfile {
   id: string;
   firebaseUid: string;
@@ -79,6 +92,8 @@ export interface UserProfile {
   username: string;
   displayName?: string | null;
   profilePicture?: string | null;
+  /** Short shareable invite code (see GET /v1/users/me/referrals). */
+  referralCode?: string | null;
   subscriptionTier: SubscriptionTier;
   dropsReceivedToday: number;
   lastDropDate: Date | string;

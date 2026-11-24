@@ -13,11 +13,6 @@
     "ingest": "turbo run ingest --filter api",
     "prepare": "husky"
   },
-  "pnpm": {
-    "overrides": {
-      "@types/react": "18.2.79"
-    }
-  },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^8.59.0",
     "@typescript-eslint/parser": "^8.59.0",

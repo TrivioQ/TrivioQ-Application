@@ -75,8 +75,8 @@ export function useAuthSync({ onSuccess, onError }: AuthSyncOptions = {}) {
     loginWithEmailSync: (email: string, password: string, keepMeLoggedIn: boolean) => loginMutation.mutateAsync({ email, password, keepMeLoggedIn }),
     registerWithEmailSync: (email: string, password: string, username: string, displayName: string, dateOfBirth: string, referralCode?: string) => signupMutation.mutateAsync({ email, password, username, displayName, dateOfBirth, referralCode }),
     // Google uses a server-side redirect — no async result to await.
-    signInWithGoogleSync: () => {
-      window.location.href = '/api/auth/google';
+    signInWithGoogleSync: (referralCode?: string) => {
+      window.location.href = referralCode ? `/api/auth/google?referral=${encodeURIComponent(referralCode.trim())}` : '/api/auth/google';
     },
   };
 }

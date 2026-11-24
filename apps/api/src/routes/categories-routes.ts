@@ -1,5 +1,6 @@
 import express from 'express';
 import { prisma } from '@trivioq/database';
+import { cached } from '../utils/cache';
 
 const router = express.Router();
 
@@ -7,10 +8,13 @@ const router = express.Router();
 // No authentication required — this is reference data with no PII.
 router.get('/list', async (_req, res) => {
   try {
-    const rows = await prisma.category.findMany({
-      orderBy: { name: 'asc' },
-      select: { id: true, name: true, slug: true },
-    });
+    const rows = await cached('categories:list', 300, () =>
+      prisma.category.findMany({
+        orderBy: { name: 'asc' },
+        select: { id: true, name: true, slug: true },
+      }),
+    );
+    res.setHeader('Cache-Control', 'public, max-age=300');
     res.json({ categories: rows });
   } catch (error) {
     console.error('[categories/list] Failed to fetch categories:', error);

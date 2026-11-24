@@ -5,6 +5,7 @@ import { initNotificationCrons } from './notification-crons';
 import { initQuestionValidationCron } from './question-validation-cron';
 import { runAccountDeletionCron } from './account-deletion-cron';
 import { runAuditRetentionCron } from './audit-retention-cron';
+import { runSubscriptionExpiryCron } from './subscription-expiry-cron';
 
 export function registerAllCrons() {
   // ── Weekly bonus — every Monday at 00:05 ─────────────────────────────────────
@@ -36,6 +37,11 @@ export function registerAllCrons() {
   // ── Account Deletion — runs daily at 03:00 AM ──────────────────────────────────
   CronManager.register('Account Deletion', '0 3 * * *', async () => {
     await runAccountDeletionCron();
+  });
+
+  // ── Subscription expiry — hourly: PREMIUM/PLUS/TRIAL rows past their expiry date → FREE ──
+  CronManager.register('Subscription Expiry Downgrade', '5 * * * *', async (signal) => {
+    await runSubscriptionExpiryCron(signal);
   });
 
   // ── Audit Logs Retention — runs daily at 02:00 AM ──────────────────────────────

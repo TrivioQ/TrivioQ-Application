@@ -7,7 +7,7 @@
 - **PostgreSQL 16** with the `pg_trgm` extension available (duplicate-question detection uses `similarity()`)
 - **Redis 7** (BullMQ queues, drop schedule mirror)
 - A **Firebase project** with Email/Password and Google sign-in enabled, plus a service-account JSON
-- For the mobile app: Xcode / Android Studio or the Expo Go app
+- For the mobile app: Xcode (iOS) and/or Android Studio, to run a **development build** (`pnpm --filter mobile ios` / `android`). **Expo Go is not supported**: the app uses native modules that Expo Go doesn't ship (Google Sign-In, secure storage, push). Cloud builds need an Expo account (`eas-cli`)
 
 > The repo's `docker-compose.yml` brings up Postgres, PgBouncer and Redis (and the full stack). For local development you can start only the infrastructure: `docker compose up -d postgres redis`.
 
@@ -36,15 +36,18 @@ Place your Firebase service account at the repo root as `firebase-service-accoun
 | `DATABASE_URL` | api, admin, database | Postgres connection string (via PgBouncer in Docker) |
 | `DATABASE_DIRECT_URL` | database (Prisma) | Direct connection used for migrations; set equal to `DATABASE_URL` locally |
 | `REDIS_HOST`, `REDIS_PORT` | api | Validated by `apps/api/src/config/env.ts` |
-| `REDIS_URL` | api workers/queues | Defaults to `redis://127.0.0.1:6379` when unset. Set it if Redis is not local |
+| `REDIS_URL` | api, workers/queues | Defaults to `redis://127.0.0.1:6379` when unset. Set it if Redis is not local or password-protected (`redis://:<password>@host:6379`). Also used for rate limiting, response caching and idempotency keys (all fail open if Redis is down) |
+| `REDIS_PASSWORD` | docker-compose | **Required in Docker.** Redis runs with `--requirepass`; compose builds `REDIS_URL` from it |
 | `PORT` | api | Defaults to `3013` |
 | `FIREBASE_SERVICE_ACCOUNT_PATH` / `FIREBASE_SERVICE_ACCOUNT` | api | Path to JSON file, or the JSON itself as a string |
 | `SESSION_COOKIE_MAX_AGE_MS` | api | Firebase session cookie lifetime; default 14 days |
-| `ENCRYPTION_MASTER_KEY` | api, database | 64 hex chars (`openssl rand -hex 32`). Encrypts AI provider API keys. **Not in `.env.example` — add it.** |
+| `ENCRYPTION_MASTER_KEY` | api, database | 64 hex chars (`openssl rand -hex 32`). Encrypts AI provider API keys |
 | `GEMINI_API_KEY`, `NVIDIA_API_KEY`, `DEEPSEEK_API_KEY` | database seed | Read by `seed-ai-providers` and stored encrypted |
 | `INGESTION_DIR` | api ingestion worker | Working directory for job files/state (relative to `apps/api`) |
 | `WORKER_INGESTION_PORT` | ingestion worker | Default `3014` |
-| `SENDGRID_API_KEY` | api email service | Transactional email. (`.env.example` lists `RESEND_API_KEY`, which the current code does not read.) |
+| `SENDGRID_API_KEY`, `EMAIL_FROM` | api email service | Transactional email |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL` | api avatar upload | Cloudflare R2 for profile pictures. Create a bucket with a public custom domain (`R2_PUBLIC_BASE_URL`, e.g. `https://cdn.example.com`) and an API token with Object Read & Write on it. Leave unset to disable avatar upload (the endpoints return `503 AVATAR_UPLOAD_DISABLED`). The bucket needs a CORS rule allowing `PUT` from the app |
+| `BACKUP_REMOTE`, `BACKUP_KEEP_DAYS` | `scripts/deploy.sh backup` | Optional rclone destination for off-host database backups, and local retention (default 14 days) |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | api web push | Generate with `npx web-push generate-vapid-keys` |
 | `ENABLE_SENTRY`, `SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_DSN`, `EXPO_PUBLIC_SENTRY_DSN` | all | GlitchTip DSNs |
 | `API_URL` | web, admin | Server-only base URL of the API (`http://127.0.0.1:3013`) |
@@ -52,8 +55,9 @@ Place your Firebase service account at the repo root as `firebase-service-accoun
 | `FIREBASE_PROJECT_ID`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `APP_URL` | web | Google OAuth flow and absolute URLs |
 | `NEXT_PUBLIC_APP_STORE_URL`, `NEXT_PUBLIC_PLAY_STORE_URL` | web | Optional store buttons on the landing page |
 | `EXPO_PUBLIC_API_URL` | mobile | **Required** — app throws at start-up without it. Android emulator: localhost is rewritten to `10.0.2.2` automatically |
-| `EXPO_PUBLIC_WEB_URL` | mobile | Invite links and web upgrade page |
-| `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` | mobile | Google sign-in |
+| `EXPO_PUBLIC_WEB_URL` | mobile | Invite links (and the fallback target of the "update required" screen) |
+| `EXPO_PUBLIC_IOS_STORE_URL`, `EXPO_PUBLIC_ANDROID_STORE_URL` | mobile | Store listing opened by the "update required" screen; falls back to the web URL until the app is published |
+| `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` | mobile | Google sign-in (the iOS client id is required on iOS). Build-time mobile settings (`APP_ENV`, `APP_IDENTIFIER`, `EAS_PROJECT_ID`, …) are listed in [Mobile](apps/mobile.md#environment) |
 | `EXPO_PUBLIC_FIREBASE_*` | mobile | Firebase JS SDK config |
 | `POSTGRES_*`, `CLOUDFLARE_TUNNEL_TOKEN`, `GLITCHTIP_*` | docker-compose | See [Docker Deployment](docker-deployment.md) |
 

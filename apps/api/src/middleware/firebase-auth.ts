@@ -3,6 +3,7 @@ import * as admin from 'firebase-admin';
 import { prisma } from '@trivioq/database';
 
 import { env } from '../config/env';
+import { getRedis } from '../lib/redis';
 
 export type DecodedToken = admin.auth.DecodedIdToken;
 
@@ -111,11 +112,18 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
 
     const user = await prisma.user.findUnique({
       where: { firebaseUid },
-      select: { id: true },
+      select: { id: true, accountStatus: true },
     });
 
     if (!user) {
       return res.status(404).json({ error: 'User not found. Please complete sign-up.' });
+    }
+
+    // Firebase tokens stay valid for up to an hour (ID token) or 14 days (session
+    // cookie) after an account is scheduled for deletion. Cut access off here.
+    // Reactivation goes through /auth/reactivate (verifyFirebaseToken), not this path.
+    if (user.accountStatus === 'PENDING_DELETION') {
+      return res.status(403).json({ error: 'ACCOUNT_PENDING_DELETION', message: 'Your account is scheduled for deletion.' });
     }
 
     (req as any).userId = user.id;
@@ -134,6 +142,43 @@ export const requireAuth = async (req: Request, res: Response, next: NextFunctio
     return res.status(401).json({ error: 'Unauthorized: Invalid or expired token' });
   }
 };
+
+
+/**
+ * Resolve a Firebase uid to the Postgres user, cached in Redis for a short TTL so a
+ * busy client doesn't cost one DB round-trip per request. Only FOUND users are cached
+ * (a brand-new sign-up must not be served a stale "not found"). The TTL also bounds
+ * how long a status change (e.g. scheduled deletion) can go unnoticed.
+ */
+const SESSION_USER_TTL_SEC = 30;
+async function lookupSessionUser(firebaseUid: string): Promise<{ id: string; accountStatus: string } | null> {
+  const key = `session-user:${firebaseUid}`;
+  const redis = getRedis();
+  try {
+    const hit = await redis.get(key);
+    if (hit) return JSON.parse(hit);
+  } catch {
+    /* fall through to the database */
+  }
+  const user = await prisma.user.findUnique({ where: { firebaseUid }, select: { id: true, accountStatus: true } });
+  if (user) {
+    try {
+      await redis.set(key, JSON.stringify(user), 'EX', SESSION_USER_TTL_SEC);
+    } catch {
+      /* best-effort */
+    }
+  }
+  return user;
+}
+
+/** Forget the cached lookup — call when an account's status changes (delete / reactivate). */
+export async function forgetSessionUser(firebaseUid: string): Promise<void> {
+  try {
+    await getRedis().del(`session-user:${firebaseUid}`);
+  } catch {
+    /* ignore */
+  }
+}
 
 /**
  * verifyAnyToken — accepts either a Firebase session cookie (web/admin) or a
@@ -168,13 +213,17 @@ export const requireSession = async (req: Request, res: Response, next: NextFunc
     const decoded = await verifyAnyToken(token);
     const firebaseUid = decoded.uid;
 
-    const user = await prisma.user.findUnique({
-      where: { firebaseUid },
-      select: { id: true },
-    });
+    const user = await lookupSessionUser(firebaseUid);
 
     if (!user) {
       return res.status(404).json({ error: 'User not found. Please complete sign-up.' });
+    }
+
+    // Firebase tokens stay valid for up to an hour (ID token) or 14 days (session
+    // cookie) after an account is scheduled for deletion. Cut access off here.
+    // Reactivation goes through /auth/reactivate (verifyFirebaseToken), not this path.
+    if (user.accountStatus === 'PENDING_DELETION') {
+      return res.status(403).json({ error: 'ACCOUNT_PENDING_DELETION', message: 'Your account is scheduled for deletion.' });
     }
 
     (req as any).userId = user.id;

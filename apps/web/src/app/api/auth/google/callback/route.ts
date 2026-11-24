@@ -14,6 +14,8 @@ import { syncAndRespond } from '../../login/route';
 // ---------------------------------------------------------------------------
 
 const STATE_COOKIE = 'tq_oauth_state';
+const REFERRAL_COOKIE = 'tq_referral';
+const REFERRAL_RE = /^[A-Za-z0-9-]{1,64}$/;
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const FIREBASE_SIGN_IN_WITH_IDP_URL = 'https://identitytoolkit.googleapis.com/v1/accounts:signInWithIdp';
 
@@ -96,7 +98,11 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 
   // ── Step 4: Sync to Postgres + set cookie ─────────────────────────────────
-  const syncResponse = await syncAndRespond(firebaseIdToken);
+  // A referral code (set by /api/auth/google) is only used when this sign-in creates a new account;
+  // the API ignores it for existing users.
+  const referralCookie = req.cookies.get(REFERRAL_COOKIE)?.value;
+  const referralCode = referralCookie && REFERRAL_RE.test(referralCookie) ? referralCookie : undefined;
+  const syncResponse = await syncAndRespond(firebaseIdToken, referralCode ? { referralCode } : {});
 
   // syncAndRespond returns a JSON response — we need to forward the cookie
   // and redirect to the dashboard or onboarding wizard based on the user row.
@@ -123,6 +129,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
   // Clear the CSRF state cookie and forward the session cookie.
   redirectResponse.cookies.set('tq_oauth_state', '', { maxAge: 0, path: '/' });
+  redirectResponse.cookies.set(REFERRAL_COOKIE, '', { maxAge: 0, path: '/' });
   redirectResponse.cookies.set('tq_auth', authCookie.value, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',

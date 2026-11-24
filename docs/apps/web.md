@@ -11,7 +11,7 @@ Next.js **14.2** (App Router, standalone output) · React 18 · Tailwind CSS 3 �
 | Route | Auth | Description |
 | :-- | :-- | :-- |
 | `/` | public | Landing page: live stats from `/v1/stats`, features, app-store buttons (shown only if `NEXT_PUBLIC_*_STORE_URL` set) |
-| `/login`, `/signup` | public | Email/password and Google sign-in; sign-up supports `?referral=<userId>`; forgot-password dialog |
+| `/login`, `/signup` | public | Email/password and Google sign-in; sign-up supports `?referral=<code>` (the user's short referral code); forgot-password dialog |
 | `/faq`, `/terms`, `/privacy` | public | Content from the API |
 | `/get-started` | cookie | Onboarding wizard (intro → categories → active time → trial) |
 | `/dashboard` | cookie | Today card, active drop card, stats, score trend; redirects to `/get-started` until onboarding is complete |
@@ -30,7 +30,7 @@ Protected prefixes are enforced in `src/middleware.ts` (redirect to `/en/login?c
 | Handler | Purpose |
 | :-- | :-- |
 | `auth/login`, `signup`, `logout`, `me`, `sync`, `change-password`, `forgot-password`, `reactivate` | Server-side Firebase REST calls and cookie management — the Firebase API key never reaches the browser |
-| `auth/google`, `auth/google/callback` | Google OAuth redirect flow (`GOOGLE_CLIENT_ID/SECRET`, `APP_URL`) |
+| `auth/google`, `auth/google/callback` | Google OAuth redirect flow (`GOOGLE_CLIENT_ID/SECRET`, `APP_URL`). `?referral=<code>` is kept in a 10-minute httpOnly `tq_referral` cookie and passed to `/v1/auth/sync` so Google sign-ups are attributed to the referrer |
 | `[...slug]` | Catch-all proxy `/api/v1/*` → `API_URL`, injecting the `tq_auth` cookie as `Authorization: Bearer` |
 | `share-card` | Edge route rendering the 1080×1080 PNG share card |
 

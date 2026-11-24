@@ -2,9 +2,11 @@ import express, { Request, Response } from 'express';
 import { prisma } from '@trivioq/database';
 import { QuestionDropPayload } from '@trivioq/shared-types';
 import { requireSession } from '../middleware/firebase-auth';
+import { idempotency } from '../middleware/idempotency';
 import { DIFFICULTY_POINTS, deductUserScores, upsertUserScores } from '../utils/scoring';
 import { getSettingNumber } from '../utils/settings';
 import { notifyRankChanges } from '../services/leaderboard-service';
+import { grantReferralRewardIfEligible } from '../services/referral-service';
 
 const router = express.Router();
 
@@ -68,7 +70,7 @@ router.get('/active', requireSession, async (req: Request, res: Response) => {
 // Called when user clicks "Reveal Question". Sets a per-difficulty answer deadline
 // that persists across page refreshes. Idempotent — returns the existing deadline
 // if already set.
-router.post('/:dropId/reveal-question', requireSession, async (req: Request, res: Response) => {
+router.post('/:dropId/reveal-question', requireSession, idempotency, async (req: Request, res: Response) => {
   try {
     const userId = (req as any).userId;
     const { dropId } = req.params;
@@ -110,7 +112,7 @@ router.post('/:dropId/reveal-question', requireSession, async (req: Request, res
   }
 });
 
-router.post('/:dropId/hint', requireSession, async (req: Request, res: Response) => {
+router.post('/:dropId/hint', requireSession, idempotency, async (req: Request, res: Response) => {
   try {
     const userId = (req as any).userId;
     const { dropId } = req.params;
@@ -158,7 +160,7 @@ router.post('/:dropId/hint', requireSession, async (req: Request, res: Response)
   }
 });
 
-router.post('/:dropId/reveal-answer', requireSession, async (req: Request, res: Response) => {
+router.post('/:dropId/reveal-answer', requireSession, idempotency, async (req: Request, res: Response) => {
   try {
     const userId = (req as any).userId;
     const { dropId } = req.params;
@@ -201,7 +203,7 @@ router.post('/:dropId/reveal-answer', requireSession, async (req: Request, res: 
   }
 });
 
-router.post('/:dropId/submit', requireSession, async (req: Request, res: Response) => {
+router.post('/:dropId/submit', requireSession, idempotency, async (req: Request, res: Response) => {
   try {
     const userId = (req as any).userId;
     const { dropId } = req.params;
@@ -287,6 +289,10 @@ router.post('/:dropId/submit', requireSession, async (req: Request, res: Respons
       upsertUserScores(userId, pointsAwarded)
         .then(() => notifyRankChanges(userId, pointsAwarded))
         .catch((err) => console.error('[drop/submit] Failed to upsert UserScore / notify rank changes:', err));
+
+      // Rewards the referrer (once) when this user's streak reaches the target.
+      // Fire-and-forget: never throws, never delays the response.
+      void grantReferralRewardIfEligible(userId);
     }
 
     res.json(response);
@@ -296,7 +302,7 @@ router.post('/:dropId/submit', requireSession, async (req: Request, res: Respons
   }
 });
 
-router.post('/on-demand', requireSession, async (req: Request, res: Response) => {
+router.post('/on-demand', requireSession, idempotency, async (req: Request, res: Response) => {
   try {
     const userId = (req as any).userId;
 

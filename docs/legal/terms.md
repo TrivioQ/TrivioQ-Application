@@ -89,7 +89,7 @@ We will provide clear pricing, billing frequency, and cancellation terms before 
 
 TrivioQ may offer a referral program where you can invite friends to join the Service. 
 
-- **Rewards:** Successful referrals may result in rewards, such as free Premium days, credited to your account.
+- **Rewards:** Successful referrals may result in rewards, such as on-demand tokens, credited to your account. Rewards are granted once per successful referral and may be subject to a per-user limit.
 - **Fair Use:** You agree to use the referral program fairly. Self-referrals, creating fake accounts, or using automated systems to generate referrals are strictly prohibited.
 - **Modifications:** We reserve the right to modify or terminate the referral program, or adjust the rewards offered, at any time without prior notice. Fraudulent referrals will result in the forfeiture of rewards and potential account suspension.
 

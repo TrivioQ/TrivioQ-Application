@@ -54,7 +54,7 @@ Points per difficulty: **Easy 10 · Medium 20 · Hard 30**.
 
 ### 4. On-demand drops
 
-`POST /v1/drops/on-demand` lets entitled users pull a question immediately.
+`POST /v1/drops/on-demand` lets entitled users pull a question immediately. (A second, unreachable implementation and the `PATCH /:id/answer` shortcut that skipped the hint, reveal and deadline rules were removed; `POST /:dropId/submit` is the only way to answer.)
 
 - Entitled: tier `PREMIUM`, **or** `PLUS` with an unexpired `subscriptionExpiresAt`. Others get `403 { code: 'UPGRADE_REQUIRED' }`.
 - Capped at `max_drops_premium` (default 100) per UTC day via `dropsReceivedToday` / `lastDropDate`; over the cap → `429`.
@@ -70,6 +70,8 @@ See [Subscriptions](subscriptions.md) for how users become entitled.
 
 ## Configuration knobs
 
-`max_drops_free`, `max_drops_premium`, `drop_expiry_minutes`, `hint_cost_percent`, `answer_timer_{easy,medium,hard}_seconds` — all editable in **Admin → App Settings**. Per-user knobs: active window, categories, difficulty mix (Preferences screens).
+`max_drops_free`, `max_drops_premium`, `drop_expiry_minutes`, `hint_cost_percent`, `answer_timer_{easy,medium,hard}_seconds` (plus the release-control and referral settings listed in [Database](../database.md#runtime-settings)) — all editable in **Admin → App Settings**. Per-user knobs: active window, categories, difficulty mix (Preferences screens).
 
-> Note: the seed default for `max_drops_free` is 25 but the in-code fallback (used only if the row is missing) is 7.
+> Note: the seed default for `max_drops_free` is **10** (it was 25) and the in-code fallback (used only if the row is missing) is 7. Re-running the seed does not change an existing row — edit it in Admin → App Settings on a live system. Fewer free drops a day means fewer pushes (less notification fatigue) and lower queue/database load.
+
+The mobile app sends deterministic `Idempotency-Key`s (`hint:<dropId>`, `reveal-question:<dropId>`, `reveal-answer:<dropId>`, `submit:<dropId>`) so a retry after a dropped connection can't charge a hint or apply an answer twice. Drop actions are deliberately **not** queued offline: the answer timer is server-side.

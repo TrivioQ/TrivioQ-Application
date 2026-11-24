@@ -1,7 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import type { DropHistoryFilter, DropHistoryItem, LeaderboardPosition, MistakeQuestion, NotificationPreferences, PracticeResult, TodayProgress, UserSearchResult } from '@trivioq/shared-types';
+import type { ReferralStats, DropHistoryFilter, DropHistoryItem, LeaderboardPosition, MistakeQuestion, NotificationPreferences, PracticeResult, TodayProgress, UserSearchResult } from '@trivioq/shared-types';
 import { makeAPICallV1 } from './api';
 import { useAuth } from '../context/auth-provider';
 
@@ -20,6 +20,7 @@ export const api = {
   leaderboardMe: (scope: LeaderboardScope, period: LeaderboardPeriod) => makeAPICallV1<LeaderboardPosition>(`leaderboards/me?scope=${scope}&period=${period}`),
   mistakes: async () => (await makeAPICallV1<{ questions: MistakeQuestion[] }>('users/me/mistakes?limit=20')).questions,
   practice: (questionId: string, selectedOptionIndex: number) => makeAPICallV1<PracticeResult>(`users/me/practice/${questionId}`, { method: 'POST', body: { selectedOptionIndex } }),
+  referrals: () => makeAPICallV1<ReferralStats>('users/me/referrals'),
   searchUsers: async (q: string) => (await makeAPICallV1<{ users: UserSearchResult[] }>(`users/search?q=${encodeURIComponent(q)}`)).users,
   notificationPrefs: async () => (await makeAPICallV1<{ preferences: NotificationPreferences }>('notifications/preferences')).preferences,
   updateNotificationPrefs: async (prefs: Partial<NotificationPreferences>) => (await makeAPICallV1<{ preferences: NotificationPreferences }>('notifications/preferences', { method: 'PUT', body: prefs })).preferences,

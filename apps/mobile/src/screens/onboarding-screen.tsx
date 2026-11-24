@@ -5,7 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { toast } from 'sonner-native';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import { MIN_CATEGORIES, localHHMMToUtc } from '@trivioq/shared-types';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeColors } from '../theme/colors';

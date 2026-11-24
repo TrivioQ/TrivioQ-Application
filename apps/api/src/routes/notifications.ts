@@ -4,6 +4,7 @@ import { requireSession } from '../middleware/firebase-auth';
 import { requireAdmin } from '../middleware/require-admin';
 import { notificationService } from '../services/notification-service';
 import { NotificationType, NotificationAudience, NotificationChannel } from '@prisma/client';
+import { prisma } from '@trivioq/database';
 
 const router = express.Router();
 
@@ -34,17 +35,34 @@ const NotificationPreferencesSchema = z
 // ============================================================================
 
 /**
+ * GET /api/v1/notifications/unread-count
+ * Cheap badge count — use this for polling instead of fetching the inbox.
+ */
+router.get('/unread-count', requireSession, async (req: Request, res: Response) => {
+  try {
+    const unreadCount = await prisma.userNotification.count({ where: { userId: (req as any).userId, isRead: false } });
+    res.json({ unreadCount });
+  } catch (error) {
+    console.error('Error getting unread count:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+/**
  * GET /api/v1/notifications/inbox
  * Get user's notification inbox
  */
 router.get('/inbox', requireSession, async (req: Request, res: Response) => {
   try {
     const { limit = '50', offset = '0' } = req.query;
-    const result = await notificationService.getInbox((req as any).userId, parseInt(limit as string), parseInt(offset as string));
+    // Clamp paging params: NaN/negative/huge values must not reach the database.
+    const safeLimit = Math.min(Math.max(parseInt(limit as string) || 50, 1), 100);
+    const safeOffset = Math.max(parseInt(offset as string) || 0, 0);
+    const result = await notificationService.getInbox((req as any).userId, safeLimit, safeOffset);
     res.json(result);
   } catch (error: any) {
     console.error('Error getting inbox:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Internal server error' });
   }
 });
 

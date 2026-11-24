@@ -19,6 +19,13 @@
 
 The planner marks `isMasteryDay` when `currentStreak > 0 && currentStreak % 7 === 0` and passes it in the `drops-queue` payload. The drop worker currently receives but does not act on the flag, so it has no gameplay effect yet.
 
-## Referral reward hook
+## Referral reward
 
-`checkReferralStreak(userId)` in `routes/subscription-routes.ts` awards the referrer **1 on-demand token** (plus a push) when a referred user reaches a streak of exactly 3. The function is exported but not currently invoked from the answer handlers, so the reward is not granted automatically today.
+`grantReferralRewardIfEligible(userId)` in `services/referral-service.ts` is called (fire-and-forget) after every correct answer in `POST /v1/drops/:dropId/submit`. It rewards the referrer with **1 on-demand token** when **all** of these hold:
+
+- the user has a `Referral` row with `status = PENDING`;
+- `currentStreak >= referral_streak_target` (default **3** correct answers in a row — the streak counts consecutive correct answers, not calendar days);
+- the referred account is at least `referral_min_account_age_hours` old (default **24**), so a brand-new throwaway account cannot trigger it instantly;
+- the referrer has fewer than `referral_max_rewards_per_user` rewarded referrals (default **10**).
+
+The `PENDING → REWARDED` change is an atomic claim inside a transaction, so each referral pays out **exactly once**, even if the streak is broken and rebuilt or two answers race. If the age gate or cap blocks the reward, it is retried on later correct answers (the streak check is `>=`). The referrer is notified through the normal notification pipeline as a `SOCIAL_ACTIVITY` notification with `data.kind = "REFERRAL_REWARD"` (in-app inbox + push, honouring their notification preferences). All three thresholds are `Setting` rows editable in **Admin → App Settings**; the defaults above apply when a row does not exist.

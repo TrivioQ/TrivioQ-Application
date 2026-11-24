@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { useAuth } from '../context/auth-context';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +6,8 @@ import { toast } from 'sonner-native';
 import { useTheme } from '../context/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { GoogleG, SocialProof } from '../components/auth-extras';
+import { LegalLinks } from '../components/legal-links';
+import { getPendingReferral } from '../lib/referral';
 
 export default function SignupScreen({ onNavigateToLogin }: { onNavigateToLogin: () => void }) {
   const { t } = useTranslation();
@@ -20,6 +22,11 @@ export default function SignupScreen({ onNavigateToLogin }: { onNavigateToLogin:
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [referralCode, setReferralCode] = useState('');
   const [isPending, setIsPending] = useState(false);
+
+  // An invite link opened earlier (trivioq://signup?referral=CODE) leaves its code in storage.
+  useEffect(() => {
+    getPendingReferral().then((code) => code && setReferralCode((current) => current || code));
+  }, []);
 
   const handleSignup = async () => {
     if (!email || !password || !username || !dateOfBirth) {
@@ -56,8 +63,10 @@ export default function SignupScreen({ onNavigateToLogin }: { onNavigateToLogin:
 
     setIsPending(true);
     try {
-      await registerWithEmail(email, password, username, displayName || username, dateOfBirth, referralCode || undefined);
+      const result = await registerWithEmail(email, password, username, displayName || username, dateOfBirth, referralCode.trim() || undefined);
       toast.success(t('auth.signupSuccess'));
+      // The API never blocks sign-up on a bad code, so tell the user whether it counted.
+      if (referralCode.trim()) toast[result.referralApplied === false ? 'warning' : 'success'](t(result.referralApplied === false ? 'auth.referralInvalid' : 'auth.referralApplied'));
     } catch (error: any) {
       console.error('Signup failed:', error);
       toast.error(error.message || t('auth.signupFailed'));
@@ -119,6 +128,7 @@ export default function SignupScreen({ onNavigateToLogin }: { onNavigateToLogin:
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('auth.createButton')} style={styles.signupButton} onPress={handleSignup} disabled={isPending} activeOpacity={0.8}>
             {isPending ? <ActivityIndicator color={colors.bgPrimary} /> : <Text style={styles.signupButtonText}>{t('auth.createButton')}</Text>}
           </TouchableOpacity>
+          <LegalLinks />
         </View>
 
         <View style={styles.footer}>

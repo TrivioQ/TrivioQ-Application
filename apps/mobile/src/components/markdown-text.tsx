@@ -3,10 +3,21 @@ import Markdown, { MarkdownIt } from 'react-native-markdown-display';
 import { StyleSheet, Linking } from 'react-native';
 // @ts-ignore
 import MathView from 'react-native-math-view';
-import markdownItMathjax3 from 'markdown-it-mathjax3';
+// Tokenizer only ($…$ → math_inline, $$…$$ → math_block); drawing is done by MathView below. The
+// `no-default-renderer` entry is used because the default one has a top-level `await`, which Hermes can't compile.
+import markdownItMath from 'markdown-it-math/no-default-renderer';
 import { useTheme } from '../context/ThemeContext';
 
-const markdownItInstance = MarkdownIt({ typographer: true }).use(markdownItMathjax3);
+// Only these schemes may be opened from rendered content.
+const SAFE_LINK_SCHEMES = new Set(['http', 'https', 'mailto']);
+
+// A regex rather than `new URL()`: React Native's URL polyfill is incomplete.
+function isSafeLink(url: string): boolean {
+  const match = /^\s*([a-z][a-z0-9+.-]*):/i.exec(url);
+  return !!match && SAFE_LINK_SCHEMES.has(match[1].toLowerCase());
+}
+
+const markdownItInstance = MarkdownIt({ typographer: true }).use(markdownItMath, { inlineRenderer: (tex: string) => tex, blockRenderer: (tex: string) => tex });
 
 interface MarkdownTextProps {
   children: string;
@@ -86,7 +97,9 @@ export function MarkdownText({ children, color, scale = 1 }: MarkdownTextProps) 
       style={styles}
       rules={rules}
       onLinkPress={(url) => {
-        Linking.openURL(url);
+        // Content comes from the API (and AI-generated questions): only open web and mail links, never
+        // arbitrary schemes such as tel:, sms: or another app's custom URL.
+        if (isSafeLink(url)) Linking.openURL(url).catch(() => undefined);
         return false;
       }}
     >

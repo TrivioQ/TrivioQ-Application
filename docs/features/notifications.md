@@ -47,6 +47,7 @@ NotificationService.create / createFromTemplate / createAndQueueNotification
 | Sunday weekly summary | system | cron |
 | Streak at risk | `STREAK_REMINDER` | hourly cron |
 | Moved up / passed by a friend | `SOCIAL_ACTIVITY` | `leaderboard-service` |
+| Referral reward (`data.kind = "REFERRAL_REWARD"`, `data.screen = "home"`) | `SOCIAL_ACTIVITY` | `referral-service` |
 | Account deletion warning | email | account-deletion cron |
 | Admin broadcast | `ADMIN_MESSAGE` etc. | Admin portal |
 
@@ -54,7 +55,8 @@ NotificationService.create / createFromTemplate / createAndQueueNotification
 
 **Mobile** (`src/lib/push-notification-service.ts`, `notification-routing.ts`, `components/push-notification-settings.tsx`, `notification-bell.tsx`, `screens/notifications-screen.tsx`):
 
-- Requests permission, obtains the Expo/native device token and registers it with `PUT /v1/users/device-token`; supports subscribe/unsubscribe, permission-status checks and badge counts.
+- Requests permission, obtains the native device token (FCM / APNs) and registers it with `PUT /v1/users/device-token` (with `platform`); supports permission-status checks and badge counts. **Multi-device:** each install has its own `DeviceToken` row and a push goes to **every** device of the user (`services/push-service.ts`). "Turn off push" and sign-out remove only *this* device's token (`DELETE /v1/users/device-token`), and account deletion removes it before the account is scheduled for deletion. Dead tokens reported by FCM are deleted automatically. `User.devicePushToken` is kept in sync with the latest registration for older app builds.
+- The offline outbox (`src/lib/outbox.ts`) queues mark-as-read and notification-preference changes made without a connection and replays them on reconnect.
 - Tapping a notification calls `openNotificationTarget(navigation, data)` which maps `data.screen`/`data.kind` to a screen.
 
 **Web** (`lib/webpush.ts`, `components/web-push-subscription.tsx`, `notification-center-dropdown.tsx`, `notification-bell.tsx`, `notification-settings.tsx`, `/dashboard/notifications`):

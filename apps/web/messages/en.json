@@ -640,7 +640,11 @@
       "OUTGOING": "Requested",
       "INCOMING": "Wants to add you",
       "ACCEPTED": "Friends"
-    }
+    },
+    "referralRule": "You earn 1 on-demand token when a friend you invite answers {count, plural, one {# question} other {# questions}} correctly in a row.",
+    "referralInvited": "Invited",
+    "referralPending": "Awaiting reward",
+    "referralRewarded": "Rewarded"
   },
   "history": {
     "title": "Drop History",

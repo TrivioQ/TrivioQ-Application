@@ -149,51 +149,5 @@ router.post('/activate-vault', requireSession, async (req: Request, res: Respons
 
 export default router;
 
-// ── Referral Hook ─────────────────────────────────────────────────────────────
-// Call after any action that may have changed currentStreak.
-// Awards 1 on-demand token to the referrer when the referred user hits streak 3.
-export async function checkReferralStreak(userId: string): Promise<void> {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { currentStreak: true, referredById: true },
-  });
-
-  if (!user || user.currentStreak !== 3 || !user.referredById) {
-    return;
-  }
-
-  const referrer = await prisma.user.update({
-    where: { id: user.referredById },
-    data: { onDemandTokens: { increment: 1 } },
-    select: { id: true, devicePushToken: true, onDemandTokens: true },
-  });
-
-  if (!referrer.devicePushToken) {
-    return;
-  }
-
-  const message: admin.messaging.Message = {
-    notification: {
-      title: 'Referral Reward!',
-      body: 'Someone you referred just hit a 3-day streak. You earned 1 on-demand token!',
-    },
-    data: {
-      type: 'REFERRAL_REWARD',
-      newTokenBalance: referrer.onDemandTokens.toString(),
-    },
-    token: referrer.devicePushToken,
-  };
-
-  try {
-    await admin.messaging().send(message);
-  } catch (error: any) {
-    console.error(`[checkReferralStreak] FCM failed for referrer ${referrer.id}:`, error);
-    if (error.code === 'messaging/invalid-registration-token' || error.code === 'messaging/registration-token-not-registered') {
-      await prisma.user.update({
-        where: { id: referrer.id },
-        data: { devicePushToken: null },
-      });
-    }
-    // Non-fatal — token was already awarded; swallow FCM failures silently.
-  }
-}
+// The referral reward lives in services/referral-service.ts (grantReferralRewardIfEligible),
+// called from the answer flow in routes/drop.ts.

@@ -16,9 +16,11 @@ import { prisma, logAdminAction, encrypt, decrypt } from '@trivioq/database';
 
 | Model | Purpose / notable fields |
 | :-- | :-- |
-| `User` | Profile and game state. `firebaseUid` (unique link to Firebase), `username` (unique), `dateOfBirth` (string `YYYY-MM-DD`), `activeWindowStart/End` (UTC time-of-day stored as DateTime), `currentStreak`, `cumulativeScore`, `questionsAnswered`, `correctAnswers`, `dropsReceivedToday`, `subscriptionTier/ExpiresAt`, `onDemandTokens`, `referredById`, `preferences` (JSON), `onboardingComplete`, `devicePushToken`, `role`, `accountStatus`, `scheduledDeletionAt`, `deletionWarningSent` |
+| `User` | Profile and game state. `firebaseUid` (unique link to Firebase), `username` (unique), `dateOfBirth` (string `YYYY-MM-DD`), `activeWindowStart/End` (UTC time-of-day stored as DateTime), `currentStreak`, `cumulativeScore`, `questionsAnswered`, `correctAnswers`, `dropsReceivedToday`, `subscriptionTier/ExpiresAt`, `onDemandTokens`, `referredById`, `referralCode` (unique short invite code), `preferences` (JSON), `onboardingComplete`, `devicePushToken`, `role`, `accountStatus`, `scheduledDeletionAt`, `deletionWarningSent` |
 | `Friendship` | `requesterId` → `addresseeId`, `status` `PENDING | ACCEPTED | BLOCKED`; unique per ordered pair |
-| `UserSubscriptionHistory` | Append-only record of every tier change with `source` (`PURCHASE | VAULT_ACTIVATION | ADMIN_GRANT | LEADERBOARD | TRIAL`) |
+| `DeviceToken` | One row per installed app instance: `userId`, `token` (**unique** FCM/APNs token), `platform`, `lastSeenAt`. Cascade-deleted with the user. `User.devicePushToken` is the legacy single-token column, kept in sync with the latest registration |
+| `Referral` | One row per referred user: `referrerId`, `referredId` (**unique** — a user is referred once), `status` (`PENDING | REWARDED`), `rewardedAt`. Cascade-deleted with either user. Created at sign-up; flipped to `REWARDED` exactly once by `referral-service.ts` |
+| `UserSubscriptionHistory` | Append-only record of every tier change with `source` (`PURCHASE | EXPIRY | VAULT_ACTIVATION | ADMIN_GRANT | LEADERBOARD | TRIAL`) |
 
 `User.preferences` JSON (typed by `UserPreferences` in shared-types): `theme`, `language`, `notificationsEnabled`, `categoryPercentages` (sum = 1.0), `difficultyPercentages` (sum = 100; default `EASY 20 / MEDIUM 70 / HARD 10`), `targetDropsPerWeek`, `displayName`, and `timezone` (read by subscription logic).
 
@@ -95,7 +97,7 @@ Stored in `Setting` and cached/read through `apps/api/src/utils/settings.ts` (`g
 
 | Key | Seeded default | Fallback in code | Meaning |
 | :-- | :-- | :-- | :-- |
-| `max_drops_free` | 25 | 7 | Daily drops for non-Premium users |
+| `max_drops_free` | 10 | 7 | Daily drops for non-Premium users |
 | `max_drops_premium` | 100 | 100 | Daily drops for Premium; also the on-demand cap |
 | `hint_cost_percent` | 30 | 30 | Hint cost as % of the question's points |
 | `drop_expiry_minutes` | 30 | 30 | How long a delivered drop stays answerable |
@@ -103,8 +105,29 @@ Stored in `Setting` and cached/read through `apps/api/src/utils/settings.ts` (`g
 | `answer_timer_medium_seconds` | 180 | 180 | …Medium |
 | `answer_timer_hard_seconds` | 300 | 300 | …Hard |
 | `support_email` | support@trivioq.com | same | Public contact (`GET /v1/info`) |
+| `min_app_version_ios`, `min_app_version_android` | `0.0.0` | `0.0.0` | Oldest supported app build per platform; older builds get `426` and the "update required" screen |
+| `latest_app_version` | *(empty)* | – | Informational, returned by `/v1/info` |
+| `maintenance_mode`, `maintenance_message` | `false`, default text | `false` | When `true`, every non-admin API request returns `503 MAINTENANCE` |
+| `referral_streak_target` | 3 | 3 | Correct answers in a row the referred user needs before the referrer is rewarded |
+| `referral_max_rewards_per_user` | 10 | 10 | Lifetime cap of rewarded referrals per referrer |
+| `referral_min_account_age_hours` | 24 | 24 | Referred account must be at least this old before it can trigger a reward |
 
 ## Encryption & audit helpers
 
 - `encrypt(plaintext)` / `decrypt(blob)` — AES-256-GCM; output is `base64(iv ‖ ciphertext ‖ tag)`; key from `ENCRYPTION_MASTER_KEY` (32 bytes hex).
 - `logAdminAction(params)`, `getAuditLogs(options)`, `cleanupOldAuditLogs()` — audit trail; the *Audit Logs Retention* cron deletes entries older than one year.
+
+## Indexes added for mobile-scale queries
+
+Migration `20261124000000_phase0_indexes_and_referrals`:
+
+- `UserDrop`: `(userId, isAnswered, answeredAt)`, `(userId, isViewed)`, `(userId, expirationTime)`, `(userId, createdAt)`, `(questionId)`.
+- `Question`: `(difficultyLevel, ageRating)`.
+- `User`: `(referredById)`, `(lastLogin)`, `(accountStatus, scheduledDeletionAt)`, unique `(referralCode)`.
+- `Referral`: unique `(referredId)`, `(referrerId, status)`.
+
+The migration also backfills `User.referralCode` for existing users and creates `PENDING` `Referral` rows from existing `referredById` values.
+
+> **Known issue:** most foreign keys to `User` (`UserDrop`, `UserScore`, `Friendship`, ...) are `ON DELETE RESTRICT`, so the account-deletion cron's `prisma.user.delete` fails for any user who has drops or scores. See [Account lifecycle](features/account-lifecycle.md).
+
+Migration `20261125000000_phase2_device_tokens_and_expiry`: creates `DeviceToken` (backfilled from `User.devicePushToken`), adds `SubscriptionSource.EXPIRY`, and adds `User(subscriptionExpiresAt)` for the hourly expiry cron.

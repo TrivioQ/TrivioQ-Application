@@ -3,6 +3,7 @@ import Redis from 'ioredis';
 import * as admin from 'firebase-admin';
 import { prisma } from '@trivioq/database';
 import { webPushService } from '../services/webpush-service';
+import { sendPushToUser, type PushPayload } from '../services/push-service';
 
 // Initialize Firebase Admin
 try {
@@ -122,17 +123,14 @@ const notificationWorker = new Worker<NotificationJobData>(
  * Send mobile push notification via FCM
  */
 async function sendMobilePush(userNotificationId: string, user: { id: string; devicePushToken?: string | null }, notification: { title: string; body: string; data?: any }): Promise<void> {
-  if (!user.devicePushToken) {
-    throw new Error('No device push token available');
-  }
-
-  const message: admin.messaging.Message = {
+  // Deliver to EVERY registered device. Tokens are looked up here (not taken from the job
+  // payload) so jobs queued before a device signed out or registered use fresh data.
+  const payload: PushPayload = {
     notification: {
       title: notification.title,
       body: notification.body,
     },
     data: notification.data || {},
-    token: user.devicePushToken,
     android: {
       priority: 'high',
       notification: {
@@ -149,8 +147,12 @@ async function sendMobilePush(userNotificationId: string, user: { id: string; de
     },
   };
 
-  const response = await admin.messaging().send(message);
-  console.log(`FCM sent successfully: ${response}`);
+  const result = await sendPushToUser(user.id, payload);
+
+  if (result.attempted === 0) throw new Error('No device push token available');
+  // Retry the job only if nothing was delivered and a failure looked transient.
+  if (result.sent === 0 && result.transientFailures > 0) throw new Error(`FCM delivery failed for all ${result.transientFailures} device(s)`);
+  console.log(`FCM delivered to ${result.sent}/${result.attempted} device(s) (${result.removed} stale removed)`);
 }
 
 /**

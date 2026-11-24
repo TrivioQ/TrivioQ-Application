@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { Feather } from '@expo/vector-icons';
+import Feather from '@expo/vector-icons/Feather';
 import { useTranslation } from 'react-i18next';
 import { CATEGORY_BUNDLES, MIN_CATEGORIES, categoriesInBundle, pickBalancedCategories } from '@trivioq/shared-types';
 import { useTheme } from '../context/ThemeContext';

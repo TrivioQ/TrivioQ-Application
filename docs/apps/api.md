@@ -16,24 +16,32 @@ src/
 ├─ config/env.ts             zod-validated env (loads root .env)
 ├─ middleware/
 │  ├─ firebase-auth.ts       verifyFirebaseToken · verifyAnyFirebaseToken · requireSession · requireAuth
-│  └─ require-admin.ts
+│  ├─ require-admin.ts
+│  ├─ rate-limit.ts          Redis-backed fixed-window limiter (fails open)
+│  ├─ idempotency.ts         Idempotency-Key replay for retried POSTs
+│  └─ app-version.ts         X-App-Version gate (426) + maintenance mode (503)
 ├─ routes/                   user, auth, drop, drop-routes, leaderboard, friendships, subscription-routes,
 │                            onboarding-routes, notifications, categories-routes, faq, legal, stats, queues,
 │                            admin.ts + admin/* (ai-providers, ai-models, ingestion, ingestion-stages, settings, cron-jobs)
 ├─ services/                 drop-orchestrator, drop-planner-service, notification-service, webpush-service,
-│                            email-service, leaderboard-service, question-validation-service
+│                            email-service, leaderboard-service, question-validation-service, referral-service,
+│                            push-service (multi-device FCM), avatar-service (R2)
 ├─ workers/                  drop-worker, notification-worker, email-worker, dispatcher, leaderboard-worker, ingestion-worker
 ├─ crons/                    registry + notification, question-validation, account-deletion, audit-retention
-├─ lib/cron-manager.ts
+├─ lib/cron-manager.ts, lib/redis.ts   shared fail-fast Redis client for request-path helpers
 ├─ ai-question-ingestion/    orchestrator, processes/, providers/, prompts.ts, utils/
-└─ utils/                    scoring, settings (60 s cache), logger, error-reporter, shuffle, duplicate checks, workflow-logger
+└─ utils/                    scoring, settings (60 s cache), cache (Redis read-through), logger, error-reporter, shuffle, duplicate checks, workflow-logger
 ```
 
 `recover-skipped.ts` (repo root of the app) is a one-off recovery script for ingestion.
 
 ## Conventions
 
-- Handlers resolve the caller with `requireSession`, which attaches `req.userId` and `req.firebaseUid`.
+- Handlers resolve the caller with `requireSession`, which attaches `req.userId` and `req.firebaseUid` and rejects `PENDING_DELETION` accounts with `403`.
+- `index.ts` applies `helmet`, `compression`, a 1 MB JSON limit and the rate limiters (see [Endpoints](../api/endpoints.md#platform-behaviour-all-v1-routes)). Add per-route limits with `rateLimit({ name, max, windowSec })`.
+- Hot public reads go through `utils/cache.ts` (`cached(key, ttl, loader)`, fails open). Request-path Redis use (rate limit, cache, idempotency, session-user lookup) goes through `lib/redis.ts`; BullMQ workers keep their own connections.
+- Push delivery always goes through `services/push-service.ts` (`sendPushToUser`) so every device of a user is reached and dead tokens are cleaned up.
+- Referral logic lives in `services/referral-service.ts` (code generation, resolving codes, the once-only reward, stats).
 - Request bodies are validated with zod; errors return `{ error, details }`.
 - Runtime tunables are read through `getSetting` / `getSettingNumber` (cached 60 s) – never hard-code limits.
 - The process timezone is forced to UTC. Active windows are UTC time-of-day values.

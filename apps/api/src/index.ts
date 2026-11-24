@@ -25,6 +25,10 @@ Sentry.init({
 });
 
 import express, { Request, Response } from 'express';
+import helmet from 'helmet';
+import compression from 'compression';
+import { rateLimit } from './middleware/rate-limit';
+import { appVersionGate } from './middleware/app-version';
 process.env.TZ = 'UTC';
 import { prisma } from '@trivioq/database';
 
@@ -49,7 +53,23 @@ import { initLeaderboardWorker } from './workers/leaderboard-worker';
 const app = express();
 const port = env.PORT;
 
-app.use(express.json());
+// Behind Cloudflare Tunnel / a reverse proxy: trust one hop so req.ip is the client.
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use(helmet());
+app.use(compression());
+app.use(express.json({ limit: '1mb' }));
+
+// Retire old app builds / maintenance mode (see middleware/app-version.ts).
+app.use(appVersionGate);
+
+// ── Rate limiting (Redis-backed, fails open) ─────────────────────────────────
+// Admin traffic (ingestion SSE, uploads) is exempt from the general limiter.
+const generalLimiter = rateLimit({ name: 'general', max: 300, windowSec: 60 });
+app.use('/v1', (req, res, next) => (req.path.startsWith('/admin') ? next() : generalLimiter(req, res, next)));
+app.use('/v1/auth', rateLimit({ name: 'auth', max: 30, windowSec: 60 }));
+app.use('/v1/users/search', rateLimit({ name: 'user-search', max: 30, windowSec: 60 }));
+app.use('/v1/friendships/request', rateLimit({ name: 'friend-request', max: 20, windowSec: 60 }));
 
 app.use('/v1/auth', authRoutes);
 app.use('/v1/users', userRoutes);
@@ -80,7 +100,22 @@ app.get('/v1/info', async (req: Request, res: Response) => {
     const supportEmail = await getSetting('support_email', 'support@trivioq.com');
     const maxDropsPremium = await getSettingNumber('max_drops_premium', 100);
     const maxDropsFree = await getSettingNumber('max_drops_free', 7);
-    res.json({ supportEmail, maxDropsPremium, maxDropsFree });
+    const [minVersionIos, minVersionAndroid, latestVersion, maintenance] = await Promise.all([
+      getSetting('min_app_version_ios', '0.0.0'),
+      getSetting('min_app_version_android', '0.0.0'),
+      getSetting('latest_app_version', ''),
+      getSetting('maintenance_mode', 'false'),
+    ]);
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.json({
+      supportEmail,
+      maxDropsPremium,
+      maxDropsFree,
+      // Mobile compares its own version against these to show a "please update" screen.
+      minAppVersion: { ios: minVersionIos, android: minVersionAndroid },
+      latestAppVersion: latestVersion || null,
+      maintenance: maintenance === 'true',
+    });
   } catch (error) {
     console.error('Failed to fetch app info:', error);
     res.status(500).json({ error: 'Internal server error' });

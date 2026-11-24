@@ -11,7 +11,7 @@ const settings = [
   },
   {
     key: 'max_drops_free',
-    value: '25',
+    value: '10',
     dataType: 'number',
     label: 'Maximum daily drops for Free users',
   },
@@ -51,6 +51,16 @@ const settings = [
     dataType: 'number',
     label: 'Seconds to answer a Hard question after revealing it',
   },
+  // ── Mobile release control ────────────────────────────────────────────────
+  { key: 'min_app_version_ios', value: '0.0.0', dataType: 'string', label: 'Minimum supported iOS app version (older builds are asked to update)' },
+  { key: 'min_app_version_android', value: '0.0.0', dataType: 'string', label: 'Minimum supported Android app version (older builds are asked to update)' },
+  { key: 'latest_app_version', value: '', dataType: 'string', label: 'Latest published app version (informational)' },
+  { key: 'maintenance_mode', value: 'false', dataType: 'boolean', label: 'Maintenance mode: API returns 503 to all non-admin requests' },
+  { key: 'maintenance_message', value: 'TrivioQ is down for maintenance. Please try again shortly.', dataType: 'string', label: 'Message shown to users during maintenance' },
+  // ── Referral program ──────────────────────────────────────────────────────
+  { key: 'referral_streak_target', value: '3', dataType: 'number', label: 'Correct answers in a row the referred user needs for the referrer to be rewarded' },
+  { key: 'referral_max_rewards_per_user', value: '10', dataType: 'number', label: 'Lifetime cap of rewarded referrals per referrer' },
+  { key: 'referral_min_account_age_hours', value: '24', dataType: 'number', label: 'Referred account must be at least this many hours old before it can trigger a reward' },
 ];
 
 async function main() {

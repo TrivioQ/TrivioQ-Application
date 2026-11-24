@@ -49,7 +49,7 @@ docker-compose.yml   Production stack (Postgres, PgBouncer, Redis, API, workers,
 | Auth | Firebase Authentication (ID tokens for mobile, session cookies for web/admin) |
 | Web | Next.js 14, React 18, Tailwind 3, TanStack Query, next-intl, Framer Motion |
 | Admin | Next.js 16, React 19, Tailwind 4, shadcn/ui, Recharts |
-| Mobile | Expo SDK 50, React Native 0.73, React Navigation, TanStack Query (persisted), i18next |
+| Mobile | Expo SDK 55, React Native 0.83 (New Architecture, React 19), React Navigation 7, TanStack Query (persisted), i18next. Built and shipped with EAS — see [Mobile](docs/apps/mobile.md#building--releasing) |
 | Notifications | FCM (mobile push), Web Push / VAPID, SendGrid (email) |
 | AI | Pluggable providers (Gemini, OpenAI-compatible: OpenAI / NVIDIA NIM / DeepSeek, local endpoints), configured from the DB |
 | Observability | Sentry SDKs → self-hosted GlitchTip, Bull Board, admin audit log |

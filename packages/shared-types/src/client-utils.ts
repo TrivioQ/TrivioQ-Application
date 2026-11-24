@@ -112,7 +112,10 @@ export function reachedStreakMilestone(newStreak: number): number | null {
 
 // ── Invite links ─────────────────────────────────────────────────────────────
 
-/** The web signup link carrying the user's referral code (their user id). */
-export function buildInviteLink(webUrl: string, userId: string): string {
-  return `${webUrl.replace(/\/+$/, '')}/signup?referral=${encodeURIComponent(userId)}`;
+/**
+ * The web signup link carrying the user's short referral code (`User.referralCode`).
+ * Older clients/links may pass the raw user id — the API still resolves those.
+ */
+export function buildInviteLink(webUrl: string, referralCode: string): string {
+  return `${webUrl.replace(/\/+$/, '')}/signup?referral=${encodeURIComponent(referralCode)}`;
 }

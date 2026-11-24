@@ -1,6 +1,7 @@
 import express, { Request, Response } from 'express';
 import { prisma } from '@trivioq/database';
 import { requireSession } from '../middleware/firebase-auth';
+import { cached } from '../utils/cache';
 import { resolvePeriod, getFriendIds, getUserPosition, LeaderboardPeriod, LeaderboardScope } from '../services/leaderboard-service';
 
 const router = express.Router();
@@ -40,14 +41,20 @@ router.get('/global', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Invalid period. Use weekly, monthly, or alltime.' });
     }
 
-    const rows = await prisma.userScore.findMany({
-      where: resolved,
-      orderBy: { totalScore: 'desc' },
-      take: 10,
-      include: { user: userSelect },
+    // `period` is validated by resolvePeriod, so the key space is just weekly|monthly|alltime.
+    const periodKey = (req.query.period as string) || 'alltime';
+    const leaderboard = await cached(`leaderboard:global:${periodKey}`, 30, async () => {
+      const rows = await prisma.userScore.findMany({
+        where: resolved,
+        orderBy: { totalScore: 'desc' },
+        take: 10,
+        include: { user: userSelect },
+      });
+      return toLeaderboard(rows);
     });
 
-    res.json({ leaderboard: toLeaderboard(rows) });
+    res.setHeader('Cache-Control', 'public, max-age=30');
+    res.json({ leaderboard });
   } catch (error) {
     console.error('Failed to fetch global leaderboard:', error);
     res.status(500).json({ error: 'Internal server error' });

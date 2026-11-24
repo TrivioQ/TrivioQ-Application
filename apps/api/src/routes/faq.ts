@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@trivioq/database';
 import { requireSession } from '../middleware/firebase-auth';
 import { requireAdmin } from '../middleware/require-admin';
+import { cached } from '../utils/cache';
 
 const router = express.Router();
 
@@ -28,10 +29,10 @@ router.get('/', async (req: Request, res: Response) => {
       questionQuery.categories = { some: { name: selectedCategory } };
     }
 
-    const faqs = await prisma.fAQ.findMany({
-      where: questionQuery,
-      orderBy: { order: 'asc' },
-    });
+    const load = () => prisma.fAQ.findMany({ where: questionQuery, orderBy: { order: 'asc' } });
+    // Only the unfiltered list is cached — `selectedCategory` is user input and must not mint cache keys.
+    const faqs = selectedCategory ? await load() : await cached('faqs:active', 300, load);
+    res.setHeader('Cache-Control', 'public, max-age=300');
     res.json(faqs);
   } catch (error) {
     console.error('[FAQ_GET] Failed:', error);

@@ -4,9 +4,9 @@ The Mobile app is the primary client for end-users to participate in trivia drop
 
 ## Technical Stack
 
-- **Framework:** React Native with Expo
-- **Navigation:** React Navigation (Native Stack, Bottom Tabs)
-- **Key Dependencies:** Firebase, React Query (data fetching), i18next (localization), AsyncStorage, React Native Markdown Display (for rendering complex questions with MathJax support).
+- **Framework:** React Native 0.83 with Expo SDK 55 (New Architecture, React 19), built with EAS — see `docs/apps/mobile.md`
+- **Navigation:** React Navigation 7 (Native Stack, Bottom Tabs)
+- **Key Dependencies:** Firebase, React Query (data fetching), i18next (localization), AsyncStorage (query cache) and expo-secure-store (Firebase session), React Native Markdown Display (questions with LaTeX via `markdown-it-math` + `react-native-math-view`).
 
 ## Key Functionalities
 

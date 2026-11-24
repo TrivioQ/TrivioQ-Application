@@ -1,9 +1,10 @@
 import express, { Request, Response } from 'express';
 import * as admin from 'firebase-admin';
 import { prisma } from '@trivioq/database';
-import { verifyFirebaseToken, requireSession } from '../middleware/firebase-auth';
+import { verifyFirebaseToken, requireSession, forgetSessionUser } from '../middleware/firebase-auth';
 import { getSetting } from '../utils/settings';
 import { env } from '../config/env';
+import { generateReferralCode, resolveReferrerId } from '../services/referral-service';
 
 const router = express.Router();
 
@@ -53,7 +54,10 @@ router.post('/sync', verifyFirebaseToken, async (req: Request, res: Response) =>
 
     // ── Brand new user — validate and persist with username + displayName ─────
     let username: string;
-    let dob: string;
+    // null when the user has not supplied a date of birth (e.g. Google sign-in).
+    // A null DOB is treated as the most restrictive audience (ALL-rated content
+    // only — see computeAllowedRatings in drop-orchestrator.ts).
+    let dob: string | null;
     let displayName: string;
 
     if (!requestedUsername) {
@@ -79,9 +83,20 @@ router.post('/sync', verifyFirebaseToken, async (req: Request, res: Response) =>
       }
       username = candidateUsername;
       displayName = requestedDisplayName?.trim() || email.split('@')[0];
-      // Default DOB to 18 years ago as YYYY-MM-DD
-      const date18YearsAgo = new Date(now.getFullYear() - 18, now.getMonth(), now.getDate());
-      dob = date18YearsAgo.toISOString().split('T')[0];
+      // Never invent a date of birth: a made-up adult DOB would unlock MATURE
+      // content and bypass the 13+ gate. Only accept one if it is valid and 13+.
+      dob = null;
+      if (requestedDob) {
+        const parsedDob = new Date(requestedDob);
+        const minAgeDate = new Date(now.getFullYear() - 13, now.getMonth(), now.getDate());
+        if (isNaN(parsedDob.getTime())) {
+          return res.status(400).json({ error: 'Invalid date of birth.' });
+        }
+        if (parsedDob > minAgeDate) {
+          return res.status(400).json({ error: 'You must be at least 13 years old to create an account.' });
+        }
+        dob = requestedDob;
+      }
     } else {
       username = requestedUsername.toLowerCase().trim();
 
@@ -128,33 +143,52 @@ router.post('/sync', verifyFirebaseToken, async (req: Request, res: Response) =>
     const activeWindowStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 0);
     const activeWindowEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 17, 0);
 
-    // Validate referral code — it must be an existing user's ID
-    let referredById: string | undefined;
-    if (referralCode) {
-      const referrer = await prisma.user.findUnique({ where: { id: referralCode }, select: { id: true } });
-      if (referrer) referredById = referrer.id;
-    }
+    // Resolve the referral code (short code, or a legacy user-id link). An unknown
+    // or ineligible code never blocks sign-up; we report it back so clients can tell the user.
+    const referredById = referralCode ? ((await resolveReferrerId(referralCode)) ?? undefined) : undefined;
+    const referralApplied = !!referredById;
 
     let user;
     try {
-      user = await prisma.user.create({
-        data: {
-          firebaseUid,
-          email,
-          username,
-          displayName,
-          dateOfBirth: dob,
-          currentStreak: 0,
-          cumulativeScore: 0,
-          activeWindowStart,
-          activeWindowEnd,
-          lastLogin: now,
-          preferences: {
-            difficultyPercentages: { EASY: 20, MEDIUM: 70, HARD: 10 },
-          },
-          ...(referredById ? { referredById } : {}),
-        },
-      });
+      // User + referral record + referral friendship are created atomically.
+      // Retry a few times in the (unlikely) event the random referralCode collides.
+      for (let attempt = 0; ; attempt++) {
+        try {
+          user = await prisma.$transaction(async (tx) => {
+            const created = await tx.user.create({
+              data: {
+                firebaseUid,
+                email,
+                username,
+                displayName,
+                dateOfBirth: dob,
+                currentStreak: 0,
+                cumulativeScore: 0,
+                activeWindowStart,
+                activeWindowEnd,
+                lastLogin: now,
+                referralCode: generateReferralCode(),
+                preferences: {
+                  difficultyPercentages: { EASY: 20, MEDIUM: 70, HARD: 10 },
+                },
+                ...(referredById ? { referredById } : {}),
+              },
+            });
+            if (referredById) {
+              await tx.referral.create({ data: { referrerId: referredById, referredId: created.id } });
+              // Signing up through a friend's invite makes the two of you friends,
+              // so the friends leaderboard isn't empty on day one.
+              await tx.friendship.create({ data: { requesterId: referredById, addresseeId: created.id, status: 'ACCEPTED' } });
+            }
+            return created;
+          });
+          break;
+        } catch (txError: any) {
+          const target = JSON.stringify(txError?.meta?.target ?? '');
+          if (txError?.code === 'P2002' && target.includes('referralCode') && attempt < 4) continue;
+          throw txError;
+        }
+      }
     } catch (dbError) {
       // Roll back the Firebase account so the user can retry sign-up cleanly
       console.error('Failed to create user in database — rolling back Firebase account:', dbError);
@@ -171,15 +205,9 @@ router.post('/sync', verifyFirebaseToken, async (req: Request, res: Response) =>
       });
     }
 
-    // Signing up through a friend's invite link makes the two of you friends,
-    // so the friends leaderboard isn't empty on day one.
-    if (referredById) {
-      await prisma.friendship.create({ data: { requesterId: referredById, addresseeId: user.id, status: 'ACCEPTED' } }).catch((err) => console.error('[/sync] Failed to create referral friendship:', err));
-    }
-
     try {
       const sessionCookie = await mintSessionCookie(req);
-      res.json({ ...user, sessionCookie });
+      res.json({ ...user, sessionCookie, referralApplied: referralCode ? referralApplied : undefined });
     } catch (err) {
       console.error('[/sync] Failed to mint session cookie:', err);
       res.status(403).json({ error: 'SESSION_MINT_FAILED' });
@@ -213,6 +241,8 @@ router.delete('/', verifyFirebaseToken, async (req: Request, res: Response) => {
       },
     });
 
+    await forgetSessionUser(firebaseUid); // take effect immediately, not after the cache TTL
+
     // We do NOT delete from Firebase yet so they can log back in to reactivate.
 
     res.json({ message: 'Account marked for deletion in 30 days' });
@@ -237,6 +267,7 @@ router.post('/reactivate', verifyFirebaseToken, async (req: Request, res: Respon
         deletionWarningSent: false,
       },
     });
+    await forgetSessionUser(firebaseUid);
 
     res.json(user);
   } catch (error) {

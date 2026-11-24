@@ -19,6 +19,7 @@ These come from [`.agents/AGENTS.md`](../.agents/AGENTS.md) (global project rule
 | Prettier | `.prettierrc`, `.prettierignore` | `pnpm format` |
 | TypeScript | per-package `tsconfig.json` | Pre-commit runs `tsc --noEmit` across workspaces except `shared-types` |
 | Husky | `.husky/pre-commit` | Runs `prisma migrate status` → lint → type check |
+| GitHub Actions | `.github/workflows/ci.yml` | On every push to `main` and every PR: `prisma generate` + `validate`, lint, `tsc --noEmit` (same as the hook), API build, `pnpm test` |
 | Turborepo | `turbo.json` | Tasks: `build`, `test`, `lint`, `dev` (persistent, uncached), `clean`, `ingest` |
 | VS Code | `.vscode/` | Format and `eslint --fix` on save; shared launch configs and recommended extensions |
 

@@ -27,11 +27,11 @@ TrivioQ uses **Firebase Authentication** as the identity provider and **Postgres
 | :-- | :-- |
 | `username` | 3–30 chars, `[a-z0-9_.]`, lower-cased, unique (`409 USERNAME_TAKEN`) |
 | `email` | unique (`409 EMAIL_TAKEN`) |
-| `dateOfBirth` | required, valid date, user must be ≥ 13 years old |
-| `referralCode` | optional; must be an existing user's `id`. Sets `referredById` and creates an `ACCEPTED` friendship with the referrer |
+| `dateOfBirth` | required for email sign-up: valid date, user must be ≥ 13 years old. Optional on the missing-profile fallback below, where it is stored as `null` if absent |
+| `referralCode` | optional; a user's short `referralCode` (a legacy raw user id is also accepted). If valid, creates the user, a `Referral` row, an `ACCEPTED` friendship and `referredById` in one transaction. Invalid codes are ignored; the response has `referralApplied: false` |
 | Defaults | active window 09:00–17:00, difficulty mix `EASY 20 / MEDIUM 70 / HARD 10`, role `USER`, tier `FREE` |
 
-**Missing-profile fallback:** if a Firebase user exists but has no Postgres row and no `username` is sent (e.g. a login attempt after a half-failed sign-up), the API auto-generates a unique username from the email and defaults the DOB to 18 years ago.
+**Missing-profile fallback:** if a Firebase user exists but has no Postgres row and no `username` is sent (e.g. a login attempt after a half-failed sign-up), the API auto-generates a unique username from the email and stores **no date of birth** (`null`). It no longer invents an adult DOB: a user without a DOB only receives `ALL`-rated content until they supply one. If a `dateOfBirth` is sent it is validated (13+) like normal sign-up.
 
 **Rollback:** if the DB insert fails, the just-created Firebase account is deleted so the user can retry cleanly.
 

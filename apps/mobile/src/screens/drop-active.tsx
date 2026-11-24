@@ -16,6 +16,12 @@ import { useTheme } from '../context/ThemeContext';
 import { ThemeColors } from '../theme/colors';
 import { radius } from '../theme/radius';
 
+// A drop can only be hinted / revealed / answered once, so the key is deterministic per (action, drop):
+// if a flaky connection makes the request retry, the server replays the first result instead of
+// applying it twice (e.g. charging the hint cost twice). See apps/api middleware/idempotency.ts.
+const dropKey = (action: string, dropId: string) => ({ 'Idempotency-Key': `${action}:${dropId}` });
+
+
 // ── Animated Option Button ───────────────────────────────────────────────────
 
 type OptionState = 'idle' | 'correct' | 'wrong' | 'dimmed';
@@ -222,7 +228,7 @@ export default function DropActive({ navigation }: any) {
 
   const hintMutation = useMutation({
     mutationFn: async () => {
-      const response = await apiClient.post(`/v1/drops/${data!.dropId}/hint`);
+      const response = await apiClient.post(`/v1/drops/${data!.dropId}/hint`, undefined, { headers: dropKey('hint', data!.dropId) });
       return response.data;
     },
     onSuccess: (result) => {
@@ -238,7 +244,7 @@ export default function DropActive({ navigation }: any) {
 
   const revealQuestionMutation = useMutation({
     mutationFn: async () => {
-      const response = await apiClient.post(`/v1/drops/${data!.dropId}/reveal-question`);
+      const response = await apiClient.post(`/v1/drops/${data!.dropId}/reveal-question`, undefined, { headers: dropKey('reveal-question', data!.dropId) });
       return response.data;
     },
     onSuccess: (result) => {
@@ -256,7 +262,7 @@ export default function DropActive({ navigation }: any) {
 
   const revealMutation = useMutation({
     mutationFn: async () => {
-      const response = await apiClient.post(`/v1/drops/${data!.dropId}/reveal-answer`);
+      const response = await apiClient.post(`/v1/drops/${data!.dropId}/reveal-answer`, undefined, { headers: dropKey('reveal-answer', data!.dropId) });
       return response.data;
     },
     onSuccess: (result) => {
@@ -270,9 +276,11 @@ export default function DropActive({ navigation }: any) {
 
   const submitMutation = useMutation({
     mutationFn: async (optionIndex: number) => {
-      const response = await apiClient.post(`/v1/drops/${data!.dropId}/submit`, {
-        selectedOptionIndex: optionIndex,
-      });
+      const response = await apiClient.post(
+        `/v1/drops/${data!.dropId}/submit`,
+        { selectedOptionIndex: optionIndex },
+        { headers: dropKey('submit', data!.dropId) },
+      );
       return response.data;
     },
     onSuccess: (result: SubmitAnswerResult) => {

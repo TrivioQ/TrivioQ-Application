@@ -4,6 +4,7 @@ import { prisma } from '@trivioq/database';
 import { requireSession } from '../middleware/firebase-auth';
 import { requireAdmin } from '../middleware/require-admin';
 
+
 const router = express.Router();
 
 const UpdateLegalSchema = z.object({
@@ -15,8 +16,10 @@ const UpdateLegalSchema = z.object({
 // GET /api/v1/legal/:slug — public
 router.get('/:slug', async (req: Request, res: Response) => {
   const { slug } = req.params;
+  // Unknown slugs are never cached (null results are not stored) so arbitrary slugs can't mint keys.
   const doc = await prisma.legalDocument.findUnique({ where: { slug } });
   if (!doc) return res.status(404).json({ error: 'Not found' });
+  res.setHeader('Cache-Control', 'public, max-age=300');
   return res.json(doc);
 });
 

@@ -5,9 +5,39 @@ import { revalidatePath } from 'next/cache';
 
 const prisma = new PrismaClient();
 
+/** Referral views for the users table: referred users, referrers, heavy referrers (abuse review), referrers at the reward cap. */
+export type ReferralFilter = 'referred' | 'referrer' | 'heavy' | 'atCap';
+
+/** A referrer with at least this many referrals is flagged for abuse review. */
+const HEAVY_REFERRER_THRESHOLD = 5;
+const DEFAULT_MAX_REWARDS = 10;
+
+async function referralWhere(filter: ReferralFilter | undefined): Promise<Prisma.UserWhereInput> {
+  switch (filter) {
+    case 'referred':
+      return { referralReceived: { isNot: null } };
+    case 'referrer':
+      return { referralsMade: { some: {} } };
+    case 'heavy': {
+      const groups = await prisma.referral.groupBy({ by: ['referrerId'], _count: { _all: true }, having: { referrerId: { _count: { gte: HEAVY_REFERRER_THRESHOLD } } } });
+      return { id: { in: groups.map((g) => g.referrerId) } };
+    }
+    case 'atCap': {
+      const setting = await prisma.setting.findUnique({ where: { key: 'referral_max_rewards_per_user' }, select: { value: true } });
+      const parsed = setting ? parseInt(setting.value, 10) : NaN;
+      const cap = Number.isFinite(parsed) ? parsed : DEFAULT_MAX_REWARDS;
+      const groups = await prisma.referral.groupBy({ by: ['referrerId'], where: { status: 'REWARDED' }, _count: { _all: true }, having: { referrerId: { _count: { gte: cap } } } });
+      return { id: { in: groups.map((g) => g.referrerId) } };
+    }
+    default:
+      return {};
+  }
+}
+
 export type UserFilters = {
   search?: string;
   tier?: SubscriptionTier;
+  referral?: ReferralFilter;
   page?: number;
   pageSize?: number;
   sortBy?: string;
@@ -15,7 +45,7 @@ export type UserFilters = {
 };
 
 export async function getUsers(filters: UserFilters = {}) {
-  const { search, tier, page = 1, pageSize = 20, sortBy = 'lastLogin', sortOrder = 'desc' } = filters;
+  const { search, tier, referral, page = 1, pageSize = 20, sortBy = 'lastLogin', sortOrder = 'desc' } = filters;
   try {
     const searchWhere = search
       ? {
@@ -23,10 +53,14 @@ export async function getUsers(filters: UserFilters = {}) {
         }
       : {};
 
-    const where = {
+    const where: Prisma.UserWhereInput = {
       ...searchWhere,
       ...(tier ? { subscriptionTier: tier } : {}),
+      ...(await referralWhere(referral)),
     };
+
+    // "referrals" sorts by how many users this user has referred (relation count).
+    const orderBy: Prisma.UserOrderByWithRelationInput = sortBy === 'referrals' ? { referralsMade: { _count: sortOrder } } : { [sortBy]: sortOrder };
 
     const skip = (page - 1) * pageSize;
 
@@ -34,9 +68,13 @@ export async function getUsers(filters: UserFilters = {}) {
       prisma.user.count({ where }),
       prisma.user.findMany({
         where,
-        orderBy: { [sortBy]: sortOrder },
+        orderBy,
         skip,
         take: pageSize,
+        include: {
+          _count: { select: { referralsMade: true } },
+          referralReceived: { select: { status: true, referrer: { select: { username: true } } } },
+        },
       }),
       prisma.user.groupBy({
         by: ['subscriptionTier'],

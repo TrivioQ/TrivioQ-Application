@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { FriendsTab } from './friends-tab';
+import { ReferralsTab } from './referrals-tab';
 import { DropsHistoryTab } from './drops-history-tab';
 import { AuditLogsClient } from '@/app/[locale]/(admin)/audit-logs/audit-logs-client';
 
@@ -67,6 +68,7 @@ export function UserStatsClient({ user, weeklyScore, monthlyScore, competitionsW
         <TabsList className="mb-4">
           <TabsTrigger value="overview">{t('overview')}</TabsTrigger>
           <TabsTrigger value="friends">{t('friends')}</TabsTrigger>
+          <TabsTrigger value="referrals">{t('referrals')}</TabsTrigger>
           <TabsTrigger value="drops">{t('dropsHistory')}</TabsTrigger>
           <TabsTrigger value="audit">{t('auditTrail')}</TabsTrigger>
         </TabsList>
@@ -252,6 +254,10 @@ export function UserStatsClient({ user, weeklyScore, monthlyScore, competitionsW
         
         <TabsContent value="friends">
           <FriendsTab userId={user.id} />
+        </TabsContent>
+        
+        <TabsContent value="referrals">
+          <ReferralsTab userId={user.id} />
         </TabsContent>
         
         <TabsContent value="drops">
