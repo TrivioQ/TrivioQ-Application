@@ -11,6 +11,7 @@
     "strict": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
+    "paths": { "react-native-math-view/src/fallback": ["./src/math-view-fallback.d.ts"] },
     "target": "esnext"
   },
   "exclude": ["node_modules", "babel.config.js", "metro.config.js", "jest.config.js", "dist", "build"]

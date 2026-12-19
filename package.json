@@ -2,6 +2,11 @@
   "name": "trivioq",
   "private": true,
   "packageManager": "pnpm@9.15.0",
+  "pnpm": {
+    "neverBuiltDependencies": [
+      "sharp"
+    ]
+  },
   "scripts": {
     "build": "turbo run build",
     "dev": "turbo run dev",

@@ -1,8 +1,9 @@
 import React from 'react';
 import Markdown, { MarkdownIt } from 'react-native-markdown-display';
 import { StyleSheet, Linking } from 'react-native';
-// @ts-ignore
-import MathView from 'react-native-math-view';
+// The library's pure-JS renderer (MathJax -> react-native-svg). Its native Android/iOS views are built on React
+// Native's removed legacy UI manager and don't compile on RN 0.83, so they are excluded in react-native.config.js.
+import MathView from 'react-native-math-view/src/fallback';
 // Tokenizer only ($…$ → math_inline, $$…$$ → math_block); drawing is done by MathView below. The
 // `no-default-renderer` entry is used because the default one has a top-level `await`, which Hermes can't compile.
 import markdownItMath from 'markdown-it-math/no-default-renderer';

@@ -44,7 +44,8 @@ const googleServicesPlist = fileIfExists('GOOGLE_SERVICE_INFO_PLIST', './GoogleS
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: NAME,
-  slug: 'trivioq-mobile',
+  slug: 'trivioq',
+  owner: 'trivioq',
   // Marketing version shown in the stores and sent as X-App-Version. Build numbers / version codes are
   // managed remotely by EAS (eas.json → appVersionSource: remote, production autoIncrement).
   version: '1.0.0',
@@ -82,6 +83,19 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     'expo-secure-store',
+    // Google Sign-In's Swift pods (AppCheckCore) need these dependencies built with module maps; without this
+    // `pod install` fails on iOS with "Swift pods cannot yet be integrated as static libraries".
+    [
+      'expo-build-properties',
+      {
+        ios: {
+          extraPods: [
+            { name: 'GoogleUtilities', modular_headers: true },
+            { name: 'RecaptchaInterop', modular_headers: true },
+          ],
+        },
+      },
+    ],
     ['expo-notifications', { icon: './assets/notification-icon.png', color: BRAND_COLOR }],
     ['expo-image-picker', { photosPermission: 'TrivioQ needs access to your photos so you can choose a profile picture.', cameraPermission: false, microphonePermission: false }],
     [
