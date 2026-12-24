@@ -1,13 +1,17 @@
-export const notificationTypeIcons: Record<string, string> = {
-  TRIVIA_DROP: '📝',
-  SYSTEM_ANNOUNCEMENT: '📢',
-  SUBSCRIPTION_REMINDER: '⏰',
-  OFFER_PROMOTION: '🎁',
-  CREDIT_ALERT: '💎',
-  ADMIN_MESSAGE: '💬',
-  SOCIAL_ACTIVITY: '📈',
-  STREAK_REMINDER: '🔥',
+import { Bell, Clock3, Flame, Gem, Gift, Megaphone, MessageCircle, Users, Zap, type LucideIcon } from 'lucide-react';
+
+const ICONS: Record<string, LucideIcon> = {
+  TRIVIA_DROP: Zap,
+  SYSTEM_ANNOUNCEMENT: Megaphone,
+  SUBSCRIPTION_REMINDER: Clock3,
+  OFFER_PROMOTION: Gift,
+  CREDIT_ALERT: Gem,
+  ADMIN_MESSAGE: MessageCircle,
+  SOCIAL_ACTIVITY: Users,
+  STREAK_REMINDER: Flame,
 };
+
+export const notificationIcon = (type: string): LucideIcon => ICONS[type] ?? Bell;
 
 /** Where a notification should take the user (drop → dashboard, rank → leaderboard). */
 export function notificationHref(data: Record<string, any> | null | undefined): string | null {

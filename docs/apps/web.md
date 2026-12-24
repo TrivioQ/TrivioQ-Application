@@ -10,18 +10,19 @@ Next.js **14.2** (App Router, standalone output) · React 18 · Tailwind CSS 3 �
 
 | Route | Auth | Description |
 | :-- | :-- | :-- |
-| `/` | public | Landing page: live stats from `/v1/stats`, features, app-store buttons (shown only if `NEXT_PUBLIC_*_STORE_URL` set) |
+| `/` | public | Landing page: a playable sample question, how drops work, categories from `/v1/categories/list`, app-store buttons (shown only if `NEXT_PUBLIC_*_STORE_URL` set) |
 | `/login`, `/signup` | public | Email/password and Google sign-in; sign-up supports `?referral=<code>` (the user's short referral code); forgot-password dialog |
 | `/faq`, `/terms`, `/privacy` | public | Content from the API |
-| `/get-started` | cookie | Onboarding wizard (intro → categories → active time → trial) |
-| `/dashboard` | cookie | Today card, active drop card, stats, score trend; redirects to `/get-started` until onboarding is complete |
+| `/get-started` | cookie | Onboarding wizard (intro → sample question → categories → trial → active time → finish) |
+| `/dashboard` | cookie | "Today": day strip, active drop card, weekly rank, next milestone, accuracy, latest answers; redirects to `/get-started` until onboarding is complete |
 | `/dashboard/notifications` | cookie | Full notification inbox |
 | `/history`, `/review` | cookie | Answered-drop history; mistake review/practice |
 | `/score-history` | cookie | Weekly/monthly score periods |
 | `/leaderboard` | public/cookie | Global & friends, weekly/monthly/all-time |
 | `/friends` | cookie | Friends, requests, search, invite link |
-| `/settings` | cookie | Profile, preferences, categories, notification & web-push settings, password, account deletion |
-| `/subscription` | cookie | Status, vault activation |
+| `/you` | cookie | Account hub behind the "You" tab on phones: links to history, practice, scores, notifications, plan, settings, FAQ; log out |
+| `/settings` | cookie | Profile, appearance, active time, categories, notification & web-push settings, password, account deletion |
+| `/subscription` | cookie | "Plan": Free vs Premium limits (from `/v1/info`), status, banked Plus days (vault activation) |
 
 Protected prefixes are enforced in `src/middleware.ts` (redirect to `/en/login?callbackUrl=…` when the `tq_auth` cookie is absent).
 
@@ -39,7 +40,8 @@ Protected prefixes are enforced in `src/middleware.ts` (redirect to `/en/login?c
 - `components/providers.tsx` composes Theme → Auth → React Query → Confirm → Toaster.
 - `lib/api.ts` (browser) and `lib/api-server.ts` (server components) call `/api/v1`; `lib/queries.ts` holds shared query hooks (`useToday`, `useLeaderboardPosition`, …); `hooks/` has `use-auth-sync`, `use-friendships`, `use-user-profile`.
 - `lib/webpush.ts` + `components/web-push-subscription.tsx` + `public/sw.js` implement Web Push.
-- Theme: light/dark/system via `ThemeContext` + `theme-tokens.ts` (CSS variables) and `theme-sync` which persists to the user's preferences.
+- Design system: colour tokens are CSS variables in `globals.css` (light and `.dark`), exposed as Tailwind colours in `tailwind.config.ts`; use those names (`bg-surface`, `text-mute`, …) instead of raw colours. Shared primitives live in `components/ui.tsx`, navigation in `components/shell.tsx`. Icons are Lucide; don't use emojis in the UI.
+- Theme: light/dark/system via `ThemeContext`. `use-theme-choice` saves the choice to the user's preferences when signed in, and `theme-sync` applies the saved preference on load.
 - `components/milestone-modal.tsx` celebrates streak milestones.
 - Strings live in `messages/en.json`; use `useTranslations` for every user-facing text.
 

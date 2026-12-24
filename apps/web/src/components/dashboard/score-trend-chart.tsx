@@ -1,10 +1,11 @@
 'use client';
 
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { useTranslations, useLocale } from 'next-intl';
-import { BRAND, AXIS, rgbaVar } from '@/lib/theme-tokens';
+import { cssColor } from '@/lib/theme-tokens';
 
 export interface ScorePeriod {
+  id: string;
   periodStart: string;
   totalScore: number;
   bonusScore: number;
@@ -12,56 +13,47 @@ export interface ScorePeriod {
   rank: number | null;
 }
 
-interface Props {
-  data: ScorePeriod[];
-  mode: 'weekly' | 'monthly';
-  /** The i18n namespace to use for chart labels (e.g. 'dashboard'). */
-  namespace?: string;
+export type ScoreMode = 'weekly' | 'monthly';
+
+/** Period starts are UTC midnights, so format them in UTC to keep the right day. */
+export function formatPeriod(iso: string, mode: ScoreMode, locale: string, long = false) {
+  const options: Intl.DateTimeFormatOptions = mode === 'monthly' ? { month: long ? 'long' : 'short', year: long ? 'numeric' : '2-digit' } : { month: 'short', day: 'numeric' };
+  return new Date(iso).toLocaleDateString(locale, { ...options, timeZone: 'UTC' });
 }
 
-function formatLabel(dateStr: string, mode: 'weekly' | 'monthly', locale: string) {
-  const d = new Date(dateStr);
-  if (mode === 'monthly') {
-    return d.toLocaleDateString(locale, { month: 'short', year: '2-digit', timeZone: 'UTC' });
-  }
-  return d.toLocaleDateString(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' });
-}
-
-const CustomTooltip = ({ active, payload, label, mode, t, locale }: any) => {
+function ChartTooltip({ active, payload, label, mode, locale }: any) {
+  const t = useTranslations('scoreHistory');
   if (!active || !payload?.length) return null;
-  const d = new Date(label);
-  const title = mode === 'monthly' ? d.toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }) : `${t('chart.weekOf')} ${d.toLocaleDateString(locale, { month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
-
+  const row: ScorePeriod = payload[0].payload;
   return (
-    <div className="bg-overlay border border-border dark:border-white/10 rounded-xl p-3 text-xs shadow-xl">
-      <p className="text-text-muted mb-2 font-medium">{title}</p>
-      {payload.map((p: any) => (
-        <p key={p.name} style={{ color: p.fill }} className="font-semibold">
-          {p.name}: {p.value.toLocaleString()} {t('chart.pts')}
-        </p>
-      ))}
+    <div className="rounded-option border border-control bg-surface px-3.5 py-2.5 text-sm text-ink">
+      <p className="font-semibold">{formatPeriod(label, mode, locale, true)}</p>
+      <p>{t('chartBase', { count: row.baseScore })}</p>
+      {row.bonusScore > 0 && <p>{t('chartBonus', { count: row.bonusScore })}</p>}
+      <p className="font-semibold">{t('chartTotal', { count: row.totalScore })}</p>
     </div>
   );
-};
+}
 
-export function ScoreTrendChart({ data, mode, namespace = 'dashboard' }: Props) {
-  const t = useTranslations(namespace);
+/** Drop points with any top 10 bonus stacked on top, oldest to newest. */
+export function ScoreTrendChart({ data, mode }: { data: ScorePeriod[]; mode: ScoreMode }) {
   const locale = useLocale();
   const sorted = [...data].sort((a, b) => new Date(a.periodStart).getTime() - new Date(b.periodStart).getTime());
-
-  if (sorted.length === 0) {
-    return <div className="flex h-[220px] items-center justify-center text-sm text-text-muted">{t('chart.noData')}</div>;
-  }
+  const tick = { fontSize: 13, fill: cssColor('mute') };
 
   return (
-    <ResponsiveContainer width="100%" height={220}>
-      <BarChart data={sorted} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke={rgbaVar('--text-secondary', 0.2)} />
-        <XAxis dataKey="periodStart" tick={{ fontSize: 10, fill: AXIS }} tickFormatter={(v) => formatLabel(v, mode, locale)} interval="preserveStartEnd" />
-        <YAxis tick={{ fontSize: 10, fill: AXIS }} allowDecimals={false} width={44} />
-        <Tooltip content={<CustomTooltip mode={mode} t={t} locale={locale} />} cursor={{ fill: rgbaVar('--text-secondary', 0.08) }} />
-        <Bar dataKey="baseScore" name={t('chart.base')} stackId="a" fill={BRAND[600]} radius={[0, 0, 0, 0]} />
-        <Bar dataKey="bonusScore" name={t('chart.bonus')} stackId="a" fill={BRAND[300]} radius={[4, 4, 0, 0]} />
+    <ResponsiveContainer width="100%" height={280}>
+      <BarChart data={sorted} margin={{ top: 8, right: 0, left: 0, bottom: 0 }} barCategoryGap="22%">
+        <CartesianGrid vertical={false} stroke={cssColor('line')} />
+        <XAxis dataKey="periodStart" tick={tick} tickLine={false} axisLine={{ stroke: cssColor('control') }} tickFormatter={(v) => formatPeriod(v, mode, locale)} interval="preserveStartEnd" minTickGap={12} />
+        <YAxis tick={tick} tickLine={false} axisLine={false} allowDecimals={false} width={48} tickFormatter={(v) => v.toLocaleString(locale)} />
+        <Tooltip content={<ChartTooltip mode={mode} locale={locale} />} cursor={{ fill: cssColor('sunk') }} />
+        <Bar dataKey="baseScore" stackId="score" fill={cssColor('action')} maxBarSize={56} isAnimationActive={false}>
+          {sorted.map((d) => (
+            <Cell key={d.id} {...({ radius: d.bonusScore > 0 ? 0 : [6, 6, 0, 0] } as object)} />
+          ))}
+        </Bar>
+        <Bar dataKey="bonusScore" stackId="score" fill={cssColor('tile-b')} stroke={cssColor('surface')} strokeWidth={2} radius={[6, 6, 0, 0]} maxBarSize={56} isAnimationActive={false} />
       </BarChart>
     </ResponsiveContainer>
   );

@@ -66,7 +66,7 @@
     "rankThisWeekShort": "You're #{{rank}} this week",
     "reviewMistakes": "Review mistakes",
     "scoreTrend": "Score trend",
-    "streakAtRiskTitle": "Your {{count}}-day streak is at risk!",
+    "streakAtRiskTitle": "Keep your streak of {{count}} going",
     "streakAtRiskBody": "Answer a drop before your window closes {{until}}.",
     "streakAtRiskBodyLate": "Answer a drop today to keep it alive.",
     "todayTitle": "Today",
@@ -120,7 +120,7 @@
     "timeLeftA11y": "Time left: {{time}}"
   },
   "profile": {
-    "streak": "Day Streak",
+    "streak": "Answer Streak",
     "totalScore": "Total Score",
     "account": "Account",
     "preferences": "Preferences",
@@ -192,7 +192,7 @@
     "empty": "No rankings yet. Start answering! 🏆",
     "error": "Failed to load leaderboard.",
     "youSuffix": " (You)",
-    "dayStreak": "🔥 {{count}} day streak",
+    "dayStreak": "🔥 {{count}} in a row",
     "pts": "{{score}} pts",
     "global": "Global",
     "friends": "Friends",
@@ -436,17 +436,17 @@
     "unavailable": "This document is currently unavailable. Please try again later."
   },
   "share": {
-    "streakLine_one": "🔥 {{count}}-day streak",
-    "streakLine_other": "🔥 {{count}}-day streak",
+    "streakLine_one": "🔥 {{count}} in a row",
+    "streakLine_other": "🔥 {{count}} in a row",
     "scoreLine": "⭐ {{score}} total points",
     "pointsLine_one": "+{{count}} point this drop",
     "pointsLine_other": "+{{count}} points this drop",
     "cta": "Think you can beat me? Play daily trivia on TrivioQ."
   },
   "milestone": {
-    "title_one": "{{count}}-day streak!",
-    "title_other": "{{count}}-day streak!",
-    "body": "You've answered correctly day after day. Keep the fire going!",
+    "title_one": "{{count}} in a row!",
+    "title_other": "{{count}} in a row!",
+    "body": "That's a new milestone. Your next correct answer keeps it going!",
     "cta": "Keep going"
   },
   "review": {

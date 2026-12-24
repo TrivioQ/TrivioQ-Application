@@ -1,50 +1,47 @@
-import { getTranslations } from 'next-intl/server';
+import { cookies } from 'next/headers';
+import { NextIntlClientProvider } from 'next-intl';
+import { Providers } from '@/components/providers';
+import { SiteLayout } from '@/components/shell';
+import { ThemeScript } from '@/components/theme-script';
+import { ButtonLink, StackCard, Tag } from '@/components/ui';
+import { Theme } from '@/context/ThemeContext';
+import { fontVariables } from '@/lib/fonts';
+import messages from '../../messages/en.json';
+// This page renders outside `[locale]/layout.tsx`, so it has to load the styles,
+// fonts and theme itself.
+import './globals.css';
 
-export default async function NotFound() {
-  let t;
-  try {
-    t = await getTranslations('notFound');
-  } catch {
-    t = (key: string) => {
-      const fallback: Record<string, string> = {
-        title: '404',
-        message: 'The page you are looking for does not exist or has been moved.',
-        goHome: 'Go to Homepage →',
-      };
-      return fallback[key] || key;
-    };
-  }
+export const metadata = { title: messages.metadata.notFoundTitle };
 
-  // Not-found renders outside the normal layout, so we keep inline-style
-  // strings but resolve them through the same CSS-var vocabulary as the
-  // rest of the app. `globals.css` is loaded by the root layout, so these
-  // `--brand-*` / `--text-*` variables will be defined.
-  const styles: Record<string, React.CSSProperties> = {
-    body: {
-      fontFamily: 'sans-serif',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      minHeight: '100vh',
-      margin: 0,
-      backgroundColor: 'rgb(var(--bg-primary))',
-      color: 'rgb(var(--text-primary))',
-    },
-    heading: { fontSize: '3rem', margin: '0 0 10px 0' },
-    subtext: { color: 'rgb(var(--text-secondary))' },
-    link: { color: 'rgb(var(--brand-500))', textDecoration: 'none', fontWeight: 'bold' } as React.CSSProperties,
-  };
+export default function NotFound() {
+  const t = messages.notFound;
+  const initialTheme = (cookies().get('theme')?.value as Theme) || 'system';
 
   return (
-    <html>
-      <body style={styles.body}>
-        <div style={{ textAlign: 'center' }}>
-          <h1 style={styles.heading}>{t('title')}</h1>
-          <p style={styles.subtext}>{t('message')}</p>
-          <a href="/" style={styles.link}>
-            {t('goHome')}
-          </a>
-        </div>
+    <html lang="en" className={`${fontVariables} ${initialTheme !== 'system' ? initialTheme : ''}`} suppressHydrationWarning>
+      <body>
+        <ThemeScript />
+        <NextIntlClientProvider locale="en" messages={messages}>
+          <Providers initialTheme={initialTheme}>
+            <SiteLayout path="" signedIn={!!cookies().get('tq_auth')}>
+              <div className="mx-auto max-w-[608px] px-4 py-16 sm:px-6 sm:py-20">
+                <StackCard>
+                  <div className="flex flex-col items-start gap-4">
+                    <Tag>{t.tag}</Tag>
+                    <h1 className="text-balance font-display text-[34px] font-bold leading-[1.1] sm:text-[40px]">{t.title}</h1>
+                    <p className="text-lg text-mute">{t.message}</p>
+                    <div className="flex flex-wrap gap-2.5">
+                      <ButtonLink href="/">{t.goHome}</ButtonLink>
+                      <ButtonLink href="/faq" kind="line">
+                        {t.faq}
+                      </ButtonLink>
+                    </div>
+                  </div>
+                </StackCard>
+              </div>
+            </SiteLayout>
+          </Providers>
+        </NextIntlClientProvider>
       </body>
     </html>
   );

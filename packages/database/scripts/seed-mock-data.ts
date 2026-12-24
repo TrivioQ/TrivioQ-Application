@@ -366,10 +366,10 @@ async function main() {
         console.log('❓ Stage 7: Creating 15 FAQs...');
         const faqs = [
           { question: 'What is TrivioQ?', answer: 'TrivioQ is a premium trivia platform where you get scheduled "drops" of questions throughout the day based on your preferences.' },
-          { question: 'How do I earn points?', answer: 'You earn points by answering questions correctly. Faster answers and harder questions give more points!' },
+          { question: 'How do I earn points?', answer: 'You earn points by answering questions correctly. Easy questions are worth 10 points, medium 20 and hard 30.' },
           { question: 'What are "Drops"?', answer: 'Drops are timed trivia questions sent to your device during your specified active window. You have a limited time to answer them.' },
           { question: 'Can I play offline?', answer: 'No, TrivioQ requires an internet connection to receive drops and sync your scores with the global leaderboard.' },
-          { question: 'How does the streak work?', answer: 'Your streak increases every day you answer at least one question correctly. Missing a day resets it to zero!' },
+          { question: 'How does the streak work?', answer: 'Your streak counts correct answers in a row. A wrong answer, or showing the answer, resets it to zero.' },
           { question: 'What is a "Premium" account?', answer: 'Premium members get more frequent drops, exclusive categories, advanced statistics, and ad-free experience.' },
           { question: 'How do I change my active time?', answer: 'Go to Settings > Active Time. You can specify a start and end time that fits your daily schedule.' },
           { question: 'What are difficulty levels?', answer: 'Questions are categorized as Easy, Medium, or Hard. Harder questions reward significantly more points.' },

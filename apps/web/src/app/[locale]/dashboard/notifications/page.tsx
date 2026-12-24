@@ -1,178 +1,107 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { format } from 'date-fns';
-import { Bell, Check, Mail, Wifi } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { notificationHref, notificationTypeIcons } from '@/lib/notification-routing';
+import { useLocale, useTranslations } from 'next-intl';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bell, CheckCheck } from 'lucide-react';
+import { toast } from 'sonner';
+import { api, type InboxItem } from '@/lib/queries';
+import { formatClock } from '@/lib/format';
+import { notificationHref, notificationIcon } from '@/lib/notification-routing';
+import { Button, EmptyState, H2, IconTile, Page, PageHeader, Segmented, Skeleton, Tag } from '@/components/ui';
 
-interface UserNotification {
-  id: string;
-  type: string;
-  title: string;
-  body: string;
-  data?: Record<string, any> | null;
-  isRead: boolean;
-  pushDelivered: boolean;
-  emailDelivered: boolean;
-  readAt?: string;
-  createdAt: string;
-}
+const INBOX = ['notifications', 'inbox'];
 
 export default function NotificationsPage() {
-  const [notifications, setNotifications] = useState<UserNotification[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<'all' | 'unread'>('all');
-  const router = useRouter();
   const t = useTranslations('notifications');
+  const locale = useLocale();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const { data: notifications = [], isLoading, isError } = useQuery({ queryKey: INBOX, queryFn: api.inbox });
 
-  useEffect(() => {
-    fetchNotifications();
-  }, []);
+  const patch = (update: (n: InboxItem) => InboxItem) => queryClient.setQueryData<InboxItem[]>(INBOX, (prev) => prev?.map(update));
+  const refreshCount = () => queryClient.invalidateQueries({ queryKey: ['notifications', 'unread'] });
 
-  async function fetchNotifications() {
-    try {
-      const response = await fetch('/api/v1/notifications/inbox?limit=100');
-      if (!response.ok) throw new Error('Failed to fetch');
-      const data = await response.json();
-      setNotifications(data.notifications || []);
-    } catch (error) {
-      console.error('Error fetching notifications:', error);
-    } finally {
-      setLoading(false);
-    }
-  }
+  const read = useMutation({
+    mutationFn: api.readNotification,
+    onSuccess: (_data, id) => {
+      patch((n) => (n.id === id ? { ...n, isRead: true } : n));
+      refreshCount();
+    },
+  });
+  const readAll = useMutation({
+    mutationFn: api.readAllNotifications,
+    onSuccess: () => {
+      patch((n) => ({ ...n, isRead: true }));
+      refreshCount();
+    },
+    onError: () => toast.error(t('markFailed')),
+  });
 
-  async function handleMarkAsRead(id: string) {
-    try {
-      const response = await fetch(`/api/v1/notifications/${id}/read`, {
-        method: 'POST',
-      });
-      if (!response.ok) throw new Error('Failed to mark as read');
-      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true, readAt: new Date().toISOString() } : n)));
-    } catch (error) {
-      console.error('Error marking as read:', error);
-    }
-  }
+  const open = (n: InboxItem) => {
+    if (!n.isRead) read.mutate(n.id);
+    const href = notificationHref(n.data);
+    if (href) router.push(href);
+  };
 
-  async function handleMarkAllAsRead() {
-    try {
-      const response = await fetch('/api/v1/notifications/read-all', {
-        method: 'POST',
-      });
-      if (!response.ok) throw new Error('Failed to mark all as read');
-      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true, readAt: new Date().toISOString() })));
-    } catch (error) {
-      console.error('Error marking all as read:', error);
-    }
-  }
-
-  const filteredNotifications = filter === 'unread' ? notifications.filter((n) => !n.isRead) : notifications;
-
-  const unreadCount = notifications.filter((n) => !n.isRead).length;
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-center">
-          <Bell className="h-12 w-12 text-text-muted/70 mx-auto mb-4 animate-pulse" />
-          <p className="text-text-muted">{t('loading')}</p>
-        </div>
-      </div>
-    );
-  }
+  const today = new Date().toDateString();
+  const isToday = (n: InboxItem) => new Date(n.createdAt).toDateString() === today;
+  const unread = notifications.filter((n) => !n.isRead);
+  const shown = filter === 'unread' ? unread : notifications;
+  const groups = [
+    { label: t('today'), items: shown.filter(isToday) },
+    { label: t('earlier'), items: shown.filter((n) => !isToday(n)) },
+  ].filter((g) => g.items.length > 0);
 
   return (
-    <div className="min-h-screen py-8">
-      <div className="max-w-4xl mx-auto px-4">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-8">
-          <div>
-            <h1 className="text-3xl font-bold text-text">{t('pageTitle')}</h1>
-            <p className="text-text-muted mt-1">{unreadCount > 0 ? t('youHaveUnread', { count: unreadCount, plural: unreadCount > 1 ? 's' : '' }) : t('allCaughtUp')}</p>
-          </div>
-          {unreadCount > 0 && (
-            <button onClick={handleMarkAllAsRead} className="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors border border-border bg-bg-secondary px-3 py-1.5 text-text hover:bg-bg disabled:opacity-50 disabled:pointer-events-none">
-              <Check className="h-4 w-4 mr-2" />
-              {t('markAllRead')}
-            </button>
-          )}
-        </div>
+    <Page className="max-w-[856px]">
+      <PageHeader title={t('pageTitle')} sub={isLoading ? undefined : unread.length > 0 ? t('youHaveUnread', { count: unread.length }) : t('allCaughtUp')} />
 
-        {/* Filter Tabs */}
-        <div className="flex gap-2 mb-6">
-          <button aria-pressed={filter === 'all'} onClick={() => setFilter('all')} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${filter === 'all' ? 'bg-brand-100 text-brand-700' : 'text-text-muted hover:bg-bg'}`}>
-            {t('all')} ({notifications.length})
-          </button>
-          <button aria-pressed={filter === 'unread'} onClick={() => setFilter('unread')} className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${filter === 'unread' ? 'bg-brand-100 text-brand-700' : 'text-text-muted hover:bg-bg'}`}>
-            {t('unread')} ({unreadCount})
-          </button>
-        </div>
-
-        {/* Notifications List */}
-        <div className="space-y-3">
-          {filteredNotifications.length === 0 ? (
-            <div className="bg-bg-secondary rounded-lg border border-border p-12 text-center">
-              <Bell className="h-16 w-16 text-text-muted/70 mx-auto mb-4" />
-              <h3 className="text-lg font-medium text-text">{filter === 'unread' ? t('noUnread') : t('noNotifications')}</h3>
-              <p className="text-text-muted mt-1">{filter === 'unread' ? t('allReadMessage') : t('noneYetMessage')}</p>
-            </div>
-          ) : (
-            filteredNotifications.map((notification) => (
-              <div
-                key={notification.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  if (!notification.isRead) handleMarkAsRead(notification.id);
-                  const href = notificationHref(notification.data);
-                  if (href) router.push(href);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    (e.currentTarget as HTMLDivElement).click();
-                  }
-                }}
-                className={`bg-bg-secondary rounded-lg border p-4 cursor-pointer transition-all hover:shadow-md ${!notification.isRead ? 'border-brand-200 bg-brand-50/30 dark:bg-brand-500/10' : 'border-border'}`}
-              >
-                <div className="flex items-start gap-4">
-                  <span className="text-2xl" aria-hidden="true">
-                    {notificationTypeIcons[notification.type] || '🔔'}
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-semibold text-text">{notification.title}</h3>
-                      {!notification.isRead && <span className="h-2 w-2 bg-brand-500 rounded-full" />}
-                    </div>
-                    <p className="text-text-muted mt-1">{notification.body}</p>
-
-                    {/* Delivery indicators */}
-                    <div className="flex items-center gap-3 mt-3">
-                      <span className="text-xs text-text-muted/80">{format(new Date(notification.createdAt), 'MMM d, yyyy HH:mm')}</span>
-                      <div className="flex items-center gap-2">
-                        {notification.pushDelivered && (
-                          <div className="flex items-center gap-1 text-xs text-text-muted/80" title={t('pushDelivered')}>
-                            <Wifi className="h-3 w-3" />
-                          </div>
-                        )}
-                        {notification.emailDelivered && (
-                          <div className="flex items-center gap-1 text-xs text-text-muted/80" title={t('emailDelivered')}>
-                            <Mail className="h-3 w-3" />
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {notification.readAt && <p className="text-xs text-text-muted/80 mt-2">{t('readAt', { date: format(new Date(notification.readAt), 'MMM d, HH:mm') })}</p>}
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented
+          label={t('filterLabel')}
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: 'all', label: t('all') },
+            { value: 'unread', label: t('unread') },
+          ]}
+        />
+        {unread.length > 0 && (
+          <Button kind="line" icon={CheckCheck} onClick={() => readAll.mutate()} disabled={readAll.isPending}>
+            {t('markAllRead')}
+          </Button>
+        )}
       </div>
-    </div>
+
+      {isLoading && <Skeleton className="h-72" />}
+      {isError && <EmptyState title={t('loadFailed')} />}
+      {!isLoading && !isError && groups.length === 0 && <EmptyState icon={Bell} title={filter === 'unread' ? t('noUnread') : t('noNotifications')} body={t('noneYetMessage')} />}
+
+      {groups.map((group) => (
+        <section key={group.label} className="flex flex-col gap-3">
+          <H2 className="text-xl">{group.label}</H2>
+          <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+            {group.items.map((n) => (
+              <li key={n.id}>
+                <button type="button" onClick={() => open(n)} className="flex w-full items-start gap-4 px-4 py-4 text-left transition-colors hover:bg-sunk/60 focus-visible:-outline-offset-2 sm:px-5">
+                  <IconTile icon={notificationIcon(n.type)} tone={!n.isRead ? 'tile-b' : 'plain'} className="h-11 w-11 rounded-option [&>svg]:h-[21px] [&>svg]:w-[21px]" />
+                  <span className="flex min-w-0 flex-1 flex-col gap-1">
+                    <span className="break-words font-semibold">{n.title}</span>
+                    <span className="break-words text-[15px] leading-snug text-mute">{n.body}</span>
+                  </span>
+                  <span className="flex shrink-0 flex-col items-end gap-1.5 whitespace-nowrap text-[13px] text-mute">
+                    {isToday(n) ? formatClock(n.createdAt, locale) : new Date(n.createdAt).toLocaleDateString(locale, { month: 'short', day: 'numeric' })}
+                    {!n.isRead && <Tag tone="accent">{t('new')}</Tag>}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </Page>
   );
 }

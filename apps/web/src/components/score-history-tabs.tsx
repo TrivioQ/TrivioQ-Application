@@ -1,107 +1,102 @@
 'use client';
 
 import { useState } from 'react';
+import { ChartColumn } from 'lucide-react';
 import { useTranslations, useLocale } from 'next-intl';
+import { ScoreTrendChart, formatPeriod, type ScoreMode, type ScorePeriod } from './dashboard/score-trend-chart';
+import { ButtonLink, Card, EmptyState, Segmented, cx } from './ui';
 
-interface ScorePeriod {
-  id: string;
-  periodType: string;
-  periodStart: string;
-  periodEnd: string | null;
-  baseScore: number;
-  bonusScore: number;
-  totalScore: number;
-  rank: number | null;
-}
+/** The table lists everything; the chart stays readable with the most recent dozen. */
+const CHART_PERIODS = 12;
 
-interface ScoreHistoryTabsProps {
-  weekly: ScorePeriod[];
-  monthly: ScorePeriod[];
-}
+export function ScoreHistoryTabs({ weekly, monthly }: { weekly: ScorePeriod[]; monthly: ScorePeriod[] }) {
+  const t = useTranslations('scoreHistory');
+  const locale = useLocale();
+  const [mode, setMode] = useState<ScoreMode>('weekly');
 
-function formatPeriodLabel(period: ScorePeriod, locale: string): string {
-  const start = new Date(period.periodStart);
-  if (period.periodType === 'WEEKLY') {
-    const end = period.periodEnd ? new Date(period.periodEnd) : null;
-    const s = start.toLocaleDateString(locale, { month: 'short', day: 'numeric' });
-    const e = end ? end.toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-    return `${s} – ${e}`;
-  }
-  return start.toLocaleDateString(locale, { month: 'long', year: 'numeric' });
-}
+  const rows = [...(mode === 'weekly' ? weekly : monthly)].sort((a, b) => new Date(b.periodStart).getTime() - new Date(a.periodStart).getTime());
+  const th = 'px-3 py-3 font-semibold sm:px-4';
+  const td = 'px-3 py-3.5 text-right tabular-nums sm:px-4';
 
-function RankBadge({ rank, fallback }: { rank: number | null; fallback: string }) {
-  if (!rank) return <span className="text-text-muted text-sm">{fallback}</span>;
-  const colors: Record<number, string> = {
-    1: 'bg-brand-500/20 text-brand-300 border-brand-500/40',
-    2: 'bg-text-muted/20 text-text-muted border-text-muted/40',
-    3: 'bg-warning/20 text-warning border-warning/40',
-  };
-  const cls = colors[rank] ?? 'bg-brand-500/10 text-brand-300 border-brand-500/20';
-  return <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold border ${cls}`}>{rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`}</span>;
-}
+  const toggle = (
+    <Segmented
+      label={t('periodHeader')}
+      value={mode}
+      onChange={setMode}
+      options={[
+        { value: 'weekly', label: t('weekly') },
+        { value: 'monthly', label: t('monthly') },
+      ]}
+    />
+  );
 
-function HistoryTable({ data, t, locale, fallback }: { data: ScorePeriod[]; t: ReturnType<typeof useTranslations<'scoreHistory'>>; locale: string; fallback: string }) {
-  if (data.length === 0) {
+  if (rows.length === 0) {
     return (
-      <div className="py-20 text-center text-text-muted">
-        <span className="text-5xl block mb-4">📭</span>
-        <p>{t('noDataYet')}</p>
-      </div>
+      <>
+        <div>{toggle}</div>
+        <EmptyState icon={ChartColumn} title={t('noDataTitle')} body={t('noDataYet')} action={<ButtonLink href="/dashboard">{t('goToToday')}</ButtonLink>} />
+      </>
     );
   }
 
   return (
-    <div className="overflow-x-auto -mx-4 sm:mx-0 rounded-2xl border border-white/10">
-      <table className="w-full min-w-[480px] text-left">
-        <thead className="bg-brand-50/40 text-xs uppercase tracking-widest text-text-muted backdrop-blur-xl">
-          <tr>
-            <th className="px-4 sm:px-6 py-4">{t('periodHeader')}</th>
-            <th className="px-4 sm:px-6 py-4 text-right">{t('triviaScoreHeader')}</th>
-            <th className="hidden md:table-cell px-4 sm:px-6 py-4 text-right">{t('bonusHeader')}</th>
-            <th className="px-4 sm:px-6 py-4 text-right">{t('totalHeader')}</th>
-            <th className="px-4 sm:px-6 py-4 text-right">{t('rankHeader')}</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-white/5">
-          {data.map((row) => (
-            <tr key={row.id} className="hover:bg-white/10 dark:hover:bg-white/[0.02] transition-colors">
-              <td className="px-4 sm:px-6 py-4 text-sm text-text font-medium max-w-[140px] sm:max-w-none truncate">{formatPeriodLabel(row, locale)}</td>
-              <td className="px-4 sm:px-6 py-4 text-right font-mono text-text">{row.baseScore.toLocaleString()}</td>
-              <td className="hidden md:table-cell px-4 sm:px-6 py-4 text-right">{row.bonusScore > 0 ? <span className="text-success font-bold font-mono">+{row.bonusScore.toLocaleString()}</span> : <span className="text-text-muted font-mono">{fallback}</span>}</td>
-              <td className="px-4 sm:px-6 py-4 text-right">
-                <span className="text-lg font-black text-transparent bg-clip-text bg-gradient-to-r from-brand-300 to-brand-300">{row.totalScore.toLocaleString()}</span>
-              </td>
-              <td className="px-4 sm:px-6 py-4 text-right">
-                <RankBadge rank={row.rank} fallback={fallback} />
-              </td>
+    <>
+      <Card className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {toggle}
+          <div className="flex gap-[18px] text-sm text-mute">
+            {[
+              ['bg-action', t('triviaScoreHeader')],
+              ['bg-tile-b', t('bonusLegend')],
+            ].map(([color, label]) => (
+              <span key={label} className="inline-flex items-center gap-2">
+                <span className={cx('h-3.5 w-3.5 rounded', color)} />
+                {label}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div role="group" aria-label={t('chartLabel')}>
+          <ScoreTrendChart data={rows.slice(0, CHART_PERIODS)} mode={mode} />
+        </div>
+      </Card>
+
+      <div className="overflow-x-auto rounded-card border border-line bg-surface">
+        <table className="w-full text-left">
+          <thead className="border-b border-line text-sm text-mute">
+            <tr>
+              <th scope="col" className={th}>
+                {mode === 'weekly' ? t('weekOf') : t('month')}
+              </th>
+              <th scope="col" className={cx(th, 'hidden text-right sm:table-cell')}>
+                {t('triviaScoreHeader')}
+              </th>
+              <th scope="col" className={cx(th, 'text-right')}>
+                {t('bonusHeader')}
+              </th>
+              <th scope="col" className={cx(th, 'text-right')}>
+                {t('totalHeader')}
+              </th>
+              <th scope="col" className={cx(th, 'text-right')}>
+                {t('rankHeader')}
+              </th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-export function ScoreHistoryTabs({ weekly, monthly }: ScoreHistoryTabsProps) {
-  const t = useTranslations('scoreHistory');
-  const tc = useTranslations('common');
-  const locale = useLocale();
-  const [activeTab, setActiveTab] = useState<'weekly' | 'monthly'>('weekly');
-
-  return (
-    <div className="space-y-6">
-      <div className="flex justify-center p-1 bg-white/60 dark:bg-gray-900/50 rounded-xl border border-brand-100 dark:border-white/5 backdrop-blur-xl w-fit mx-auto shadow-xl shadow-brand-500/15 dark:shadow-none">
-        {(['weekly', 'monthly'] as const).map((tab) => (
-          <button key={tab} onClick={() => setActiveTab(tab)} className={`px-8 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 ${activeTab === tab ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/20' : 'text-text-muted hover:text-text hover:bg-white/5'}`}>
-            {tab === 'weekly' ? t('weekly') : t('monthly')}
-          </button>
-        ))}
+          </thead>
+          <tbody className="divide-y divide-line">
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <th scope="row" className="whitespace-nowrap px-3 py-3.5 font-semibold sm:px-4">
+                  {formatPeriod(row.periodStart, mode, locale, true)}
+                </th>
+                <td className={cx(td, 'hidden sm:table-cell')}>{row.baseScore.toLocaleString()}</td>
+                <td className={cx(td, row.bonusScore > 0 && 'font-semibold text-hot')}>{row.bonusScore > 0 ? `+${row.bonusScore.toLocaleString()}` : '0'}</td>
+                <td className={cx(td, 'font-display text-[17px] font-bold')}>{row.totalScore.toLocaleString()}</td>
+                <td className={td}>{row.rank ? `#${row.rank}` : '–'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
-
-      <HistoryTable data={activeTab === 'weekly' ? weekly : monthly} t={t} locale={locale} fallback={tc('dashPlaceholder')} />
-
-      <p className="text-center text-text-muted text-xs">{t('historyNote')}</p>
-    </div>
+    </>
   );
 }

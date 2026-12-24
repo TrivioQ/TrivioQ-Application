@@ -6,10 +6,10 @@ After sign-up, a user must complete onboarding before drops start. Web and mobil
 
 | Step | Web (`/get-started`) | Mobile |
 | :-- | :-- | :-- |
-| 1. Intro | `intro-steps.tsx` | `onboarding-screen.tsx` |
-| 2. Pick categories (**at least 30**, `MIN_CATEGORIES`) | `categories-step.tsx` + `multi-category-combobox` | `category-picker.tsx` |
-| 3. Choose active window (start/end time of day) | `active-time-step.tsx` | `time-picker-field.tsx` |
-| 4. Accept the 7-day trial | `trial-step.tsx` | onboarding screen |
+| 1. Intro | `get-started-wizard.tsx` | `onboarding-screen.tsx` |
+| 2. Pick categories (**at least 30**, `MIN_CATEGORIES`) | `get-started-wizard.tsx` + `category-picker.tsx` | `category-picker.tsx` |
+| 3. Choose active window (start/end time of day) | `get-started-wizard.tsx` | `time-picker-field.tsx` |
+| 4. Accept the 7-day trial | `get-started-wizard.tsx` | onboarding screen |
 
 Helpers in `@trivioq/shared-types` (`client-utils.ts`) support the flow:
 

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Share2 } from 'lucide-react';
+import { Button } from './ui';
 
 export interface ShareCardData {
   streak: number;
@@ -18,14 +19,14 @@ export interface ShareCardData {
  * Share API. Browsers without file sharing get the image in a new tab and the
  * brag text on the clipboard.
  */
-export function ShareCardButton({ data, className }: { data: ShareCardData; className?: string }) {
+export function ShareCardButton({ data }: { data: ShareCardData }) {
   const t = useTranslations('share');
   const [busy, setBusy] = useState(false);
 
   const text = t('message', { streak: data.streak });
   const params = new URLSearchParams({
     category: data.category,
-    emoji: data.isCorrect ? 'target' : 'brain',
+    result: data.isCorrect ? 'correct' : 'incorrect',
     l1: t('streakLine', { count: data.streak }),
     l2: t('scoreLine', { score: data.totalScore.toLocaleString() }),
     cta: t('cta'),
@@ -53,9 +54,8 @@ export function ShareCardButton({ data, className }: { data: ShareCardData; clas
   };
 
   return (
-    <button onClick={handleShare} disabled={busy} className={className ?? 'inline-flex items-center gap-1.5 rounded-xl border border-brand-500/30 bg-brand-500/10 hover:bg-brand-500/20 disabled:opacity-50 px-4 py-1.5 text-xs font-medium text-brand-600 dark:text-brand-300 transition-colors'}>
-      <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
+    <Button kind="soft" icon={Share2} onClick={handleShare} disabled={busy}>
       {busy ? t('preparing') : t('button')}
-    </button>
+    </Button>
   );
 }

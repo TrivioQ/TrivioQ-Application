@@ -3,15 +3,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2 } from 'lucide-react';
+import { BellRing, Check, Clock3, Eye, Gem, Layers, LoaderCircle, Trophy } from 'lucide-react';
 import { toast } from 'sonner';
+import { MIN_CATEGORIES, localHHMMToUtc } from '@trivioq/shared-types';
 import { makeAPICallV1 } from '@/lib/api';
-import { CategoriesStep } from './steps/categories-step';
-import { TrialStep } from './steps/trial-step';
-import { ActiveTimeStep } from './steps/active-time-step';
-import { IntroStep, SampleDropStep } from './steps/intro-steps';
-import { localHHMMToUtc } from '@trivioq/shared-types';
+import { isValidTime } from '@/lib/format';
+import { useDropLimits } from '@/lib/queries';
+import { CategoryPicker, useCategories } from '@/components/category-picker';
+import { SampleQuestion } from '@/components/sample-question';
+import { Brand } from '@/components/shell';
+import { ThemeToggle } from '@/components/theme-toggle';
+import { Button, Field, IconTile, cx } from '@/components/ui';
 
 const STEPS = ['intro', 'sample', 'categories', 'trial', 'activeTime', 'finish'] as const;
 type StepId = (typeof STEPS)[number];
@@ -29,8 +31,16 @@ export function GetStartedWizard() {
   const [activeStart, setActiveStart] = useState<string>('09:00');
   const [activeEnd, setActiveEnd] = useState<string>('17:00');
   const [trialAccepted, setTrialAccepted] = useState(false);
-  const [sampleChoice, setSampleChoice] = useState<number | null>(null);
+  const [sampleAnswered, setSampleAnswered] = useState(false);
+  const limits = useDropLimits();
+  const { data: categories } = useCategories();
   const stepId: StepId = STEPS[step - 1];
+
+  // Start with everything selected, so people remove what they don't like.
+  useEffect(() => {
+    const names = categories?.categories.map((c) => c.name) ?? [];
+    if (names.length > 0) setSelectedCategories(names);
+  }, [categories]);
 
   const loadingMessages = useMemo(() => [t('step4LoadingMsg1'), t('step4LoadingMsg2'), t('step4LoadingMsg3'), t('step4LoadingMsg4'), t('step4LoadingMsg5')], [t]);
 
@@ -49,7 +59,7 @@ export function GetStartedWizard() {
 
   function canAdvance(): { ok: boolean; reason?: string } {
     if (stepId === 'categories') {
-      if (selectedCategories.length < 30) return { ok: false, reason: t('step1MinError') };
+      if (selectedCategories.length < MIN_CATEGORIES) return { ok: false, reason: t('step1MinError', { count: MIN_CATEGORIES }) };
     }
     if (stepId === 'trial') {
       if (!trialAccepted) return { ok: false, reason: t('trialRequiredError') };
@@ -85,7 +95,7 @@ export function GetStartedWizard() {
   async function next() {
     const check = canAdvance();
     if (!check.ok) {
-      toast.error(check.reason || t('step1MinError'));
+      toast.error(check.reason || t('step1MinError', { count: MIN_CATEGORIES }));
       return;
     }
     if (step < TOTAL_STEPS) {
@@ -101,96 +111,134 @@ export function GetStartedWizard() {
 
   const advanceLabel = useMemo(() => {
     if (stepId === 'intro') return t('introContinue');
-    if (stepId === 'sample') return sampleChoice === null ? t('sampleSkip') : t('introContinue');
+    if (stepId === 'sample') return sampleAnswered ? t('introContinue') : t('sampleSkip');
     if (stepId === 'categories') return t('step1Continue');
     if (stepId === 'trial') return t('step2Cta');
     if (stepId === 'activeTime') return t('step3Continue');
     return t('step4Submit');
-  }, [stepId, sampleChoice, t]);
+  }, [stepId, sampleAnswered, t]);
+
+  const titles: Record<StepId, [string, string]> = {
+    intro: [t('introTitle'), t('introDesc')],
+    sample: [t('sampleTitle'), t('sampleDesc')],
+    categories: [t('step1Title'), t('step1Desc', { count: MIN_CATEGORIES })],
+    trial: [t('step2Title'), t('step2Desc')],
+    activeTime: [t('step3Title'), t('step3Desc')],
+    finish: [t('step4Title'), t('step4Desc')],
+  };
+  const [title, desc] = titles[stepId];
+  const missing = MIN_CATEGORIES - selectedCategories.length;
+  const blocked = stepId === 'categories' && missing > 0;
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-2xl bg-bg-secondary/70 backdrop-blur-2xl rounded-3xl border border-brand-100 dark:border-white/10 shadow-2xl shadow-brand-500/15 p-8 sm:p-10 space-y-8">
-        {/* Progress */}
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-brand-600 via-brand-500 to-brand-500">{t('title')}</h1>
-          <p className="text-sm text-text-muted mt-1">{t('subtitle')}</p>
-          <div className="mt-6 flex items-center gap-2" role="progressbar" aria-valuemin={1} aria-valuemax={TOTAL_STEPS} aria-valuenow={step} aria-label={t('stepOf', { n: step, total: TOTAL_STEPS })}>
-            {STEPS.map((label, idx) => {
-              const n = idx + 1;
-              const active = n === step;
-              const done = n < step;
-              return (
-                <div key={label} className="flex-1 flex items-center gap-2">
-                  <div className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold transition-colors ${done ? 'bg-success text-text' : active ? 'bg-brand-600 text-white' : 'bg-overlay text-text-muted'}`}>{n}</div>
-                  {idx < STEPS.length - 1 && <div className={`flex-1 h-0.5 ${n < step ? 'bg-success' : 'bg-overlay'}`} />}
-                </div>
-              );
-            })}
-          </div>
+    <div className="mx-auto max-w-[760px] px-4 pb-16 sm:px-6">
+      <header className="flex items-center justify-between py-5">
+        <Brand />
+        <ThemeToggle />
+      </header>
+
+      <div className="mb-7 flex flex-col gap-2.5 pt-3">
+        <div role="progressbar" aria-valuemin={1} aria-valuemax={TOTAL_STEPS} aria-valuenow={step} aria-label={t('stepOf', { n: step, total: TOTAL_STEPS })} className="flex gap-1.5">
+          {STEPS.map((id, i) => (
+            <span key={id} className={cx('h-2.5 flex-1 rounded', i < step ? 'bg-action' : 'bg-line')} />
+          ))}
         </div>
-
-        {/* Step body */}
-        <AnimatePresence mode="wait">
-          <motion.div key={step} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }}>
-            {stepId === 'intro' && <IntroStep />}
-            {stepId === 'sample' && <SampleDropStep choice={sampleChoice} onChoose={setSampleChoice} />}
-            {stepId === 'categories' && <CategoriesStep selected={selectedCategories} onChange={setSelectedCategories} initialNames={[]} />}
-            {stepId === 'trial' && (
-              <div className="space-y-6">
-                <TrialStep />
-                <label className="flex items-start gap-3 p-4 rounded-2xl border border-border bg-bg-secondary/40 cursor-pointer">
-                  <input type="checkbox" checked={trialAccepted} onChange={(e) => setTrialAccepted(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 rounded border-border bg-bg-secondary text-brand-600 dark:text-brand-500 accent-brand-600 dark:accent-brand-500 focus:ring-brand-600 dark:focus:ring-brand-500 cursor-pointer" />
-                  <span className="text-sm text-text">{t('trialAcceptance')}</span>
-                </label>
-              </div>
-            )}
-            {stepId === 'activeTime' && <ActiveTimeStep start={activeStart} end={activeEnd} onChangeStart={setActiveStart} onChangeEnd={setActiveEnd} />}
-            {stepId === 'finish' && !submitting && (
-              <div className="space-y-4">
-                <h2 className="text-2xl font-bold text-text">{t('step4Title')}</h2>
-                <p className="text-sm text-text-muted mt-1">{t('step4Desc')}</p>
-                <ul className="text-sm text-text-muted space-y-1 list-disc pl-5">
-                  <li>{t('summaryCategories', { count: selectedCategories.length })}</li>
-                  <li>{t('summaryActiveWindow', { start: activeStart, end: activeEnd })}</li>
-                  <li>{t('summaryTrialActivated')}</li>
-                </ul>
-              </div>
-            )}
-            {stepId === 'finish' && submitting && (
-              <div className="py-8 flex flex-col items-center text-center space-y-6" role="status" aria-live="polite">
-                <div className="relative h-16 w-16">
-                  <Loader2 className="absolute inset-0 h-16 w-16 text-brand-500 animate-spin" aria-hidden="true" />
-                </div>
-                <div className="min-h-[3rem]">
-                  <AnimatePresence mode="wait">
-                    <motion.p key={loadingMessageIdx} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25 }} className="text-sm font-medium text-text">
-                      {loadingMessages[loadingMessageIdx]}
-                    </motion.p>
-                  </AnimatePresence>
-                </div>
-                <p className="text-xs text-text-muted">{t('step4LoadingHint')}</p>
-              </div>
-            )}
-          </motion.div>
-        </AnimatePresence>
-
-        {/* Footer nav */}
-        {!submitting && (
-          <div className="flex items-center justify-between pt-2">
-            <button type="button" onClick={back} disabled={step === 1} className="px-5 py-2.5 rounded-xl text-sm font-bold text-text-muted hover:text-text disabled:opacity-30 disabled:cursor-not-allowed">
-              {tCommon('back')}
-            </button>
-            <button type="button" onClick={next} className="bg-brand-600 hover:bg-brand-500 text-white px-6 py-2.5 rounded-xl text-sm font-bold transition-all">
-              {advanceLabel}
-            </button>
-          </div>
-        )}
+        <p className="text-sm text-mute">{t('stepOf', { n: step, total: TOTAL_STEPS })}</p>
       </div>
+
+      <section className="flex flex-col gap-6 rounded-card border border-line bg-surface p-5 sm:p-10">
+        {submitting ? (
+          <div className="flex flex-col items-center gap-5 py-12 text-center" role="status" aria-live="polite">
+            <LoaderCircle className="h-12 w-12 animate-spin text-accent" aria-hidden="true" />
+            <p className="font-semibold">{loadingMessages[loadingMessageIdx]}</p>
+            <p className="text-sm text-mute">{t('step4LoadingHint')}</p>
+          </div>
+        ) : (
+          <>
+            <div className="flex flex-col gap-2">
+              <h1 className="text-balance font-display text-[28px] font-bold leading-[1.1] sm:text-4xl">{title}</h1>
+              <p className="text-mute">{desc}</p>
+            </div>
+
+            {stepId === 'intro' && (
+              <ol className="flex flex-col gap-5">
+                {(
+                  [
+                    ['tile-c', BellRing, t('how1Title'), t('how1Desc')],
+                    ['tile-b', Eye, t('how2Title'), t('how2Desc')],
+                    ['action', Trophy, t('how3Title'), t('how3Desc')],
+                  ] as const
+                ).map(([tone, icon, name, body]) => (
+                  <li key={name} className="flex items-center gap-4">
+                    <IconTile icon={icon} tone={tone} className="h-[52px] w-[52px] rounded-[14px] [&>svg]:h-6 [&>svg]:w-6" />
+                    <div>
+                      <p className="font-display text-lg font-semibold">{name}</p>
+                      <p className="text-[15px] text-mute">{body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+
+            {stepId === 'sample' && <SampleQuestion onAnswered={() => setSampleAnswered(true)} />}
+
+            {stepId === 'categories' && <CategoryPicker selected={selectedCategories} onChange={setSelectedCategories} />}
+
+            {stepId === 'trial' && (
+              <>
+                <ul className="flex flex-col gap-3.5">
+                  {[t('trialDrops', { premium: limits.premium, free: limits.free }), t('trialOnDemand'), t('trialAfter')].map((line) => (
+                    <li key={line} className="flex gap-3">
+                      <Check className="mt-0.5 h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+                <label className="flex cursor-pointer items-start gap-2.5 py-2 text-[15px]">
+                  <input type="checkbox" checked={trialAccepted} onChange={(e) => setTrialAccepted(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0" />
+                  {t('trialAcceptance')}
+                </label>
+              </>
+            )}
+
+            {stepId === 'activeTime' && (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field id="start" type="time" label={t('step3StartLabel')} value={activeStart} onChange={(e) => setActiveStart(e.target.value)} />
+                  <Field id="end" type="time" label={t('step3EndLabel')} value={activeEnd} onChange={(e) => setActiveEnd(e.target.value)} />
+                </div>
+                <p className="text-[15px] text-mute">{t('timeZoneHint', { tz: Intl.DateTimeFormat().resolvedOptions().timeZone })}</p>
+              </>
+            )}
+
+            {stepId === 'finish' && (
+              <ul className="flex flex-col gap-3.5">
+                {(
+                  [
+                    [Layers, t('summaryCategories', { count: selectedCategories.length })],
+                    [Clock3, t('summaryActiveWindow', { start: activeStart, end: activeEnd })],
+                    [Gem, t('summaryTrial')],
+                  ] as const
+                ).map(([Icon, line]) => (
+                  <li key={line} className="flex items-center gap-3">
+                    <Icon className="h-5 w-5 shrink-0 text-accent" aria-hidden="true" />
+                    {line}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="flex justify-between gap-3 border-t border-line pt-5">
+              <Button kind="line" onClick={back} disabled={step === 1}>
+                {tCommon('back')}
+              </Button>
+              <Button onClick={next} disabled={blocked}>
+                {blocked ? t('pickMore', { count: missing }) : advanceLabel}
+              </Button>
+            </div>
+          </>
+        )}
+      </section>
     </div>
   );
-}
-
-function isValidTime(s: string): boolean {
-  return /^([01]\d|2[0-3]):([0-5]\d)$/.test(s);
 }

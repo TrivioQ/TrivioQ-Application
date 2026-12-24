@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Bell, BellOff, CheckCircle, XCircle } from 'lucide-react';
+import { BellOff, BellRing } from 'lucide-react';
 import { subscribeToPushNotifications, unsubscribeFromPushNotifications, getPushSubscriptionStatus } from '@/lib/webpush';
 import { useTranslations } from 'next-intl';
+import { Button } from './ui';
 
 export function WebPushSubscription() {
   const [isSubscribed, setIsSubscribed] = useState(false);
@@ -43,44 +44,19 @@ export function WebPushSubscription() {
     setLoading(false);
   }
 
-  if (!isSupported) {
-    return (
-      <div className="p-4 bg-bg rounded-lg">
-        <p className="text-sm text-text-muted">{t('notSupported')}</p>
-      </div>
-    );
-  }
+  const blocked = !isSubscribed && permission === 'denied';
+  const Icon = isSubscribed || (isSupported && !blocked) ? BellRing : BellOff;
+  const message = !isSupported ? t('notSupported') : isSubscribed ? t('enabledDesc') : blocked ? t('blockedMessage') : t('enableDesc');
 
   return (
-    <div className="p-4 bg-bg-secondary rounded-lg border border-border">
-      <div className="flex items-start gap-3">
-        <div className={`p-2 rounded-lg ${isSubscribed ? 'bg-success/15' : 'bg-brand-100'}`}>{isSubscribed ? <CheckCircle className="h-5 w-5 text-success" /> : <Bell className="h-5 w-5 text-brand-600" />}</div>
-        <div className="flex-1">
-          <h3 className="font-semibold text-text">{isSubscribed ? t('enabledTitle') : t('enableTitle')}</h3>
-          <p className="text-sm text-text-muted mt-1">{isSubscribed ? t('enabledDesc') : t('enableDesc')}</p>
-
-          <div className="mt-3">
-            {isSubscribed ? (
-              <button onClick={handleUnsubscribe} disabled={loading} className="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors border border-border bg-bg-secondary px-3 py-1.5 text-error hover:text-error hover:bg-error/10 disabled:opacity-50 disabled:pointer-events-none">
-                <BellOff className="h-4 w-4 mr-2" />
-                {t('disableButton')}
-              </button>
-            ) : permission === 'denied' ? (
-              <div className="flex items-center gap-2 text-sm text-error bg-error/10 px-3 py-2 rounded-lg">
-                <XCircle className="h-4 w-4" />
-                <span>{t('blockedMessage')}</span>
-              </div>
-            ) : (
-              <button onClick={handleSubscribe} disabled={loading} className="inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors bg-text text-bg-secondary px-3 py-1.5 hover:bg-text/90 disabled:opacity-50 disabled:pointer-events-none">
-                <Bell className="h-4 w-4 mr-2" />
-                {loading ? t('enabling') : t('enableButton')}
-              </button>
-            )}
-          </div>
-
-          {permission === 'granted' && !isSubscribed && <p className="text-xs text-text-muted mt-2">{t('permissionGrantedNote')}</p>}
-        </div>
-      </div>
+    <div className="flex flex-wrap items-center gap-3 rounded-option bg-sunk px-4 py-3.5">
+      <Icon className="h-[22px] w-[22px] shrink-0 text-accent" aria-hidden="true" />
+      <p className="min-w-[200px] flex-1 text-[15px] leading-snug">{message}</p>
+      {isSupported && !blocked && (
+        <Button kind="line" className="!min-h-11" onClick={isSubscribed ? handleUnsubscribe : handleSubscribe} disabled={loading}>
+          {isSubscribed ? t('disableButton') : t('enableButton')}
+        </Button>
+      )}
     </div>
   );
 }

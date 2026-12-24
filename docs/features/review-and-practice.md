@@ -24,7 +24,7 @@ Clients: web `/review` (`review-view.tsx`), mobile `review-mistakes-screen.tsx`.
 
 ## Home / dashboard progress
 
-`GET /v1/users/me/today` powers the progress ring and empty states: answered vs target for today, `streakAtRisk`, and the time of the next scheduled drop (from the Redis schedule mirror). Components: `ProgressRing` (mobile), `TodayCard` / `DashboardStats` (web).
+`GET /v1/users/me/today` powers the progress ring and empty states: answered vs target for today, `streakAtRisk`, and the time of the next scheduled drop (from the Redis schedule mirror). Components: `ProgressRing` (mobile), `TodayView` / `DayStrip` (web).
 
 ## Score history
 

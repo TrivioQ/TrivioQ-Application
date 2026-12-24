@@ -13,7 +13,7 @@
 ## Streak at risk
 
 - `GET /v1/users/me/today` returns `streakAtRisk = currentStreak > 0 && answeredToday === 0`, used for the warning state on the home screen/dashboard.
-- The hourly **Streak At Risk Reminder** cron sends a `STREAK_REMINDER` push ("Your N-day streak is at risk 🔥") to users with a live streak, no answers today, and an active window that closes within ~2 hours — at most once per UTC day. Users can switch it off with the `streakReminder` notification preference.
+- The hourly **Streak At Risk Reminder** cron sends a `STREAK_REMINDER` push ("Keep your streak of N going 🔥") to users with a live streak, no answers today, and an active window that closes within ~2 hours — at most once per UTC day. Users can switch it off with the `streakReminder` notification preference.
 
 ## Mastery day
 

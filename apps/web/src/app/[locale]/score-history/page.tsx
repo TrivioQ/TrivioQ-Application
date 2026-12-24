@@ -1,8 +1,8 @@
-import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { makeServerAPICallV1 } from '@/lib/api-server';
 import { ScoreHistoryTabs } from '@/components/score-history-tabs';
-import { cookies } from 'next/headers';
+import type { ScorePeriod } from '@/components/dashboard/score-trend-chart';
+import { Card, EmptyState, H2, Page, PageHeader } from '@/components/ui';
 
 export async function generateMetadata() {
   const t = await getTranslations('metadata');
@@ -12,104 +12,50 @@ export async function generateMetadata() {
   };
 }
 
-interface ScorePeriod {
-  id: string;
-  periodType: string;
-  periodStart: string;
-  periodEnd: string | null;
-  baseScore: number;
-  bonusScore: number;
-  totalScore: number;
-  rank: number | null;
-}
-
+// Signed-out visitors never get here: the middleware sends them to /login.
 export default async function ScoreHistoryPage() {
   const t = await getTranslations('scoreHistory');
-  // Verify session cookie exists before attempting fetch
-  const hasCookie = !!cookies().get('tq_auth');
 
-  let weekly: ScorePeriod[] = [];
-  let monthly: ScorePeriod[] = [];
-  let fetchFailed = false;
-
-  if (hasCookie) {
-    try {
-      const [weeklyRes, monthlyRes] = await Promise.all([makeServerAPICallV1<{ history: ScorePeriod[] }>('users/me/score-history?period=weekly'), makeServerAPICallV1<{ history: ScorePeriod[] }>('users/me/score-history?period=monthly')]);
-      weekly = weeklyRes.history ?? [];
-      monthly = monthlyRes.history ?? [];
-    } catch (error) {
-      console.error('[ScoreHistoryPage] Fetch failed:', error);
-      fetchFailed = true;
-    }
+  let scores: { weekly: ScorePeriod[]; monthly: ScorePeriod[] } | null = null;
+  try {
+    const [weekly, monthly] = await Promise.all([makeServerAPICallV1<{ history: ScorePeriod[] }>('users/me/score-history?period=weekly'), makeServerAPICallV1<{ history: ScorePeriod[] }>('users/me/score-history?period=monthly')]);
+    scores = { weekly: weekly.history ?? [], monthly: monthly.history ?? [] };
+  } catch (error) {
+    console.error('[ScoreHistoryPage] Fetch failed:', error);
   }
 
   return (
-    <div className="min-h-screen py-12 sm:py-16 md:py-20 px-4 sm:px-6 lg:px-8 text-text selection:bg-brand-500 selection:text-text">
-      <div className="max-w-4xl mx-auto space-y-8 sm:space-y-12">
-        {/* ── Header ── */}
-        <div className="space-y-4">
-          <Link href="/dashboard" className="group inline-flex items-center gap-2 text-sm font-semibold text-brand-400 hover:text-brand-300 transition-colors">
-            <span className="group-hover:-translate-x-1 transition-transform">←</span> {t('backToDashboard')}
-          </Link>
-          <div>
-            <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-brand-400 via-brand-400 to-brand-400">{t('title')}</h1>
-            <p className="mt-3 text-text-muted text-base sm:text-lg">{t('subtitle')}</p>
-          </div>
-        </div>
-
-        {/* ── Scoring Guide ── */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {[
-            { label: t('easyLabel'), pts: t('easyPts'), color: 'from-success/10 to-success/5 border-success/20 text-success' },
-            { label: t('mediumLabel'), pts: t('mediumPts'), color: 'from-brand-500/10 to-brand-500/5 border-brand-500/20 text-brand-400' },
-            { label: t('hardLabel'), pts: t('hardPts'), color: 'from-error/10 to-error/5 border-error/20 text-error' },
-          ].map((d) => (
-            <div key={d.label} className={`rounded-2xl bg-gradient-to-br ${d.color} border p-5 text-center`}>
-              <p className="text-xs uppercase tracking-widest font-bold text-text-muted mb-1">{t('difficultyLabel')}</p>
-              <p className={`text-xl font-extrabold ${d.color.split(' ')[4]}`}>{d.label}</p>
-              <p className="text-3xl font-black text-text mt-1">{d.pts}</p>
-            </div>
-          ))}
-        </div>
-
-        {/* ── Bonus info callout ── */}
-        <div className="rounded-2xl border border-brand-500/20 bg-brand-500/5 p-4 sm:p-6 space-y-3">
-          <h2 className="font-bold text-brand-300 text-lg">{t('bonusPointsTitle')}</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm text-text-muted">
-            <div>
-              <p className="font-semibold text-text mb-1">{t('weeklyTop10')}</p>
-              <p>{t('weeklyBonusDesc')}</p>
-              <p className="text-xs mt-1 text-text-muted/80">{t('weeklyBonusNote')}</p>
-            </div>
-            <div>
-              <p className="font-semibold text-text mb-1">{t('monthlyTop10')}</p>
-              <p>{t('monthlyBonusDesc')}</p>
-              <p className="text-xs mt-1 text-text-muted/80">{t('monthlyBonusNote')}</p>
-            </div>
-          </div>
-        </div>
-
-        {/* ── Main table ── */}
-        {!hasCookie ? (
-          <div className="py-20 text-center text-text-muted/80">
-            <span className="text-5xl block mb-4">🔒</span>
+    <Page className="max-w-[1036px]">
+      <PageHeader title={t('title')} sub={t('subtitle')} />
+      {scores ? <ScoreHistoryTabs {...scores} /> : <EmptyState title={t('fetchError')} body={t('fetchErrorBody')} />}
+      <div className="grid gap-5 md:grid-cols-2">
+        <Card>
+          <H2 className="text-xl">{t('pointsTitle')}</H2>
+          <dl className="mt-3.5 grid grid-cols-3 gap-3">
+            {[
+              [t('easyLabel'), 10],
+              [t('mediumLabel'), 20],
+              [t('hardLabel'), 30],
+            ].map(([label, points]) => (
+              <div key={label} className="flex flex-col-reverse gap-1">
+                <dt className="text-[15px] text-mute">{label}</dt>
+                <dd className="font-display text-[30px] font-bold leading-none">{points}</dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+        <Card>
+          <H2 className="text-xl">{t('bonusPointsTitle')}</H2>
+          <div className="mt-3.5 flex flex-col gap-2.5 text-[15px] text-mute">
             <p>
-              {t('signInPrompt')}{' '}
-              <Link href="/login" className="text-brand-400 hover:text-brand-300">
-                {t('signInLink')}
-              </Link>{' '}
-              {t('signInSuffix')}
+              <strong className="font-semibold text-ink">{t('weeklyBonusDesc')}</strong> {t('weeklyBonusNote')}
+            </p>
+            <p>
+              <strong className="font-semibold text-ink">{t('monthlyBonusDesc')}</strong> {t('monthlyBonusNote')}
             </p>
           </div>
-        ) : fetchFailed ? (
-          <div className="py-20 text-center text-error">
-            <span className="text-5xl block mb-4">⚠️</span>
-            <p>{t('fetchError')}</p>
-          </div>
-        ) : (
-          <ScoreHistoryTabs weekly={weekly} monthly={monthly} />
-        )}
+        </Card>
       </div>
-    </div>
+    </Page>
   );
 }

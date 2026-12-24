@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
-import { useTranslations } from 'next-intl';
-import { Flame } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { Clock3, Flame, Trophy } from 'lucide-react';
 import { useLeaderboardPosition } from '@/lib/queries';
 import { useUserProfile } from '@/hooks/use-user-profile';
+import { nextMonthReset, nextWeekReset } from '@/lib/format';
+import { Avatar, EmptyState, Segmented, cx } from './ui';
 
-interface LeaderboardUser {
+export interface LeaderboardUser {
   rank?: number;
   id: string;
   username: string;
@@ -15,169 +17,145 @@ interface LeaderboardUser {
   currentStreak: number;
 }
 
-interface LeaderboardTabsProps {
-  initialData: {
-    global: {
-      weekly: LeaderboardUser[];
-      monthly: LeaderboardUser[];
-      alltime: LeaderboardUser[];
-    };
-    friends: {
-      weekly: LeaderboardUser[];
-      monthly: LeaderboardUser[];
-      alltime: LeaderboardUser[];
-    };
-  };
-  isLoggedIn: boolean;
-}
+type Board = Record<'weekly' | 'monthly' | 'alltime', LeaderboardUser[]>;
 
-export function LeaderboardTabs({ initialData, isLoggedIn }: LeaderboardTabsProps) {
+/** Podium steps by finishing place. */
+const STEPS = ['h-[104px] sm:h-[132px] bg-action text-action-fg', 'h-[80px] sm:h-[100px] bg-tile-b text-tile-ink', 'h-[60px] sm:h-[76px] bg-tile-c text-tile-ink'];
+
+export function LeaderboardTabs({ initialData, isLoggedIn }: { initialData: { global: Board; friends: Board }; isLoggedIn: boolean }) {
   const t = useTranslations('leaderboard');
-  const [activeTab, setActiveTab] = useState<'weekly' | 'monthly' | 'alltime'>('weekly');
-  const [activeMode, setActiveMode] = useState<'global' | 'friends'>('global');
-
-  const tabs = [
-    { id: 'weekly' as const, label: t('weekly') },
-    { id: 'monthly' as const, label: t('monthly') },
-    { id: 'alltime' as const, label: t('allTime') },
-  ];
-
-  const currentData = initialData[activeMode][activeTab];
+  const locale = useLocale();
+  const [period, setPeriod] = useState<keyof Board>('weekly');
+  const [scope, setScope] = useState<'global' | 'friends'>('global');
   const { data: me } = useUserProfile();
-  const { data: myPosition } = useLeaderboardPosition(activeMode, activeTab, isLoggedIn);
-  const meVisible = !!me && currentData.some((u) => u.id === me.id);
+  const { data: position } = useLeaderboardPosition(scope, period, isLoggedIn);
 
-  const getNextWeekReset = () => {
-    const d = new Date();
-    const day = d.getUTCDay();
-    const diff = day === 0 ? 1 : 8 - day;
-    d.setUTCDate(d.getUTCDate() + diff);
-    d.setUTCHours(0, 0, 0, 0);
-    return d;
-  };
+  // Depends on the viewer's time zone, so it is filled in after hydration.
+  const [ends, setEnds] = useState('');
+  useEffect(() => {
+    if (period === 'alltime') return setEnds(t('neverResets'));
+    const reset = period === 'weekly' ? nextWeekReset() : nextMonthReset();
+    setEnds(t('periodEnds', { date: reset.toLocaleString(locale, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) }));
+  }, [period, locale, t]);
 
-  const getNextMonthReset = () => {
-    const d = new Date();
-    d.setUTCMonth(d.getUTCMonth() + 1);
-    d.setUTCDate(1);
-    d.setUTCHours(0, 0, 0, 0);
-    return d;
-  };
-
-  const formatDate = (date: Date) => {
-    return date.toLocaleString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    });
-  };
+  // Ties share a rank (from the API); fall back to position for older responses.
+  const rows = initialData[scope][period].map((u, i) => ({ ...u, rank: u.rank ?? i + 1, name: u.displayName || u.username }));
+  const podium = rows.length >= 3 ? [rows[1], rows[0], rows[2]] : [];
+  const rest = podium.length ? rows.slice(3) : rows;
+  const meVisible = !!me && rows.some((u) => u.id === me.id);
+  const cell = 'px-3 py-3 sm:px-4';
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col items-center gap-6">
-        {/* Global / Friends Toggle */}
-        {isLoggedIn && (
-          <div className="flex items-center p-1 bg-white/60 dark:bg-white/5 rounded-full border border-brand-100 dark:border-white/10 backdrop-blur-md shadow-xl shadow-brand-500/15 dark:shadow-none">
-            <button aria-pressed={activeMode === 'global'} onClick={() => setActiveMode('global')} className={`px-5 py-1.5 rounded-full text-xs font-bold transition-all ${activeMode === 'global' ? 'bg-brand-500 text-white shadow-md' : 'text-text-muted hover:text-text'}`}>
-              {t('global')}
-            </button>
-            <button aria-pressed={activeMode === 'friends'} onClick={() => setActiveMode('friends')} className={`px-5 py-1.5 rounded-full text-xs font-bold transition-all ${activeMode === 'friends' ? 'bg-brand-500 text-white shadow-md' : 'text-text-muted hover:text-text'}`}>
-              {t('friends')}
-            </button>
-          </div>
-        )}
-
-        <div className="flex justify-start sm:justify-center overflow-x-auto p-1 bg-white/60 dark:bg-gray-900/40 rounded-xl border border-brand-100 dark:border-white/10 backdrop-blur-md w-fit mx-auto shadow-xl shadow-brand-500/15 dark:shadow-none">
-          {tabs.map((tab) => (
-            <button key={tab.id} aria-pressed={activeTab === tab.id} onClick={() => setActiveTab(tab.id)} className={`px-4 sm:px-6 py-2.5 rounded-lg text-sm font-bold transition-all duration-200 whitespace-nowrap ${activeTab === tab.id ? 'bg-brand-500 text-white shadow-lg shadow-brand-500/30 dark:shadow-brand-500/20' : 'text-text-muted hover:text-text hover:bg-white/50 dark:hover:bg-white/5'}`}>
-              {tab.label}
-            </button>
-          ))}
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-3">
+          <Segmented
+            label={t('periodLabel')}
+            value={period}
+            onChange={setPeriod}
+            options={[
+              { value: 'weekly', label: t('weekly') },
+              { value: 'monthly', label: t('monthly') },
+              { value: 'alltime', label: t('allTime') },
+            ]}
+          />
+          {isLoggedIn && (
+            <Segmented
+              label={t('playersLabel')}
+              value={scope}
+              onChange={setScope}
+              options={[
+                { value: 'global', label: t('global') },
+                { value: 'friends', label: t('friends') },
+              ]}
+            />
+          )}
         </div>
-
-        {activeTab !== 'alltime' && (
-          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-brand-600/90 dark:text-brand-400/80 bg-brand-500/10 dark:bg-brand-500/5 px-4 py-1.5 rounded-full border border-brand-500/20 dark:border-brand-500/10 backdrop-blur-sm">
-            <span className="animate-pulse">●</span>
-            {t('periodEnds', { date: activeTab === 'weekly' ? formatDate(getNextWeekReset()) : formatDate(getNextMonthReset()) })}
-          </div>
-        )}
+        <span className="inline-flex min-h-6 items-center gap-2 text-[15px] text-mute">
+          <Clock3 className="h-[17px] w-[17px]" aria-hidden="true" />
+          {ends}
+        </span>
       </div>
 
-      {/* ── Leaderboard Table ── */}
-      <div className="bg-white/60 dark:bg-gray-900/40 rounded-3xl border border-brand-100 dark:border-white/10 overflow-hidden backdrop-blur-lg shadow-2xl shadow-brand-500/15 dark:shadow-black/40">
-        {currentData.length === 0 ? (
-          <div className="py-20 text-center text-text-muted">
-            <span className="text-4xl block mb-4 opacity-70">🕸️</span>
-            {t('noData')}
-          </div>
-        ) : (
-          <div className="overflow-x-auto -mx-4 sm:mx-0">
-            <table className="w-full min-w-[520px] text-left border-collapse">
-              <thead>
-                <tr className="border-b border-brand-50 dark:border-white/10 bg-brand-50/30 dark:bg-white/5 backdrop-blur-xl">
-                  <th className="px-4 sm:px-8 py-3 sm:py-5 text-xs uppercase tracking-widest font-extrabold text-text-muted">{t('rankHeader')}</th>
-                  <th className="px-4 sm:px-8 py-3 sm:py-5 text-xs uppercase tracking-widest font-extrabold text-text-muted">{t('playerHeader')}</th>
-                  <th className="hidden sm:table-cell px-4 sm:px-8 py-3 sm:py-5 text-xs uppercase tracking-widest font-extrabold text-text-muted text-right">{t('streakHeader')}</th>
-                  <th className="px-4 sm:px-8 py-3 sm:py-5 text-xs uppercase tracking-widest font-extrabold text-text-muted text-right">{t('scoreHeader')}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/40 dark:divide-white/5">
-                {currentData.map((user, index) => {
-                  // Ties share a rank (from the API); fall back to position for older responses.
-                  const rank = user.rank ?? index + 1;
-                  const isMe = me?.id === user.id;
-                  return (
-                    <tr key={user.id} aria-current={isMe ? 'true' : undefined} className={`group hover:bg-white/30 dark:hover:bg-white/[0.05] transition-colors ${isMe ? 'bg-brand-500/10' : ''}`}>
-                      <td className="px-4 sm:px-8 py-4 sm:py-6 font-mono text-base sm:text-xl">
-                        <span aria-label={t('rankA11y', { rank })}>{rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`}</span>
-                      </td>
-                      <td className="px-4 sm:px-8 py-4 sm:py-6">
-                        <div className="flex items-center gap-3 sm:gap-4">
-                          <div className="relative group/tooltip min-w-0">
-                            <span className="font-bold text-text text-base sm:text-lg cursor-help border-b border-dashed border-text-muted hover:border-brand-500 dark:hover:border-brand-400 transition-colors truncate block max-w-[180px] sm:max-w-none">{user.displayName || user.username}</span>
-                            {/* Tooltip */}
-                            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 px-3 py-1.5 bg-overlay text-xs text-text dark:text-brand-300 rounded-lg opacity-0 group-hover/tooltip:opacity-100 transition-opacity pointer-events-none border border-text-muted/30 dark:border-brand-500/30 whitespace-nowrap z-50 shadow-xl">
-                              @{user.username}
-                              <div className="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-overlay" />
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="hidden sm:table-cell px-4 sm:px-8 py-4 sm:py-6 text-right font-bold text-brand-500 dark:text-brand-400 whitespace-nowrap">
-                        <div className="flex items-center justify-end gap-1">
-                          <Flame className="w-4 h-4 text-brand-500" />
-                          {user.currentStreak}
-                        </div>
-                      </td>
-                      <td className="px-4 sm:px-8 py-4 sm:py-6 text-right">
-                        <span className="text-xl sm:text-2xl font-black text-transparent bg-clip-text bg-gradient-to-br from-text to-text-muted dark:from-text dark:to-gray-500">{user.cumulativeScore.toLocaleString()}</span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      {rows.length === 0 && <EmptyState icon={Trophy} title={t('noData')} body={scope === 'friends' ? t('noDataFriends') : t('noDataBody')} />}
 
-      {/* ── Pinned "your position" when you're outside the visible list ── */}
-      {isLoggedIn && me && !meVisible && myPosition && (
-        <div className="sticky bottom-4 flex items-center justify-between gap-4 rounded-2xl border-2 border-brand-500/50 bg-bg-secondary/90 backdrop-blur-xl px-4 sm:px-8 py-4 shadow-2xl">
-          <div className="flex items-center gap-4">
-            <span className="font-mono text-lg font-bold text-brand-500">{myPosition.rank ? `#${myPosition.rank}` : '—'}</span>
-            <div>
-              <p className="text-sm font-bold text-text">{t('yourPosition')}</p>
-              <p className="text-xs text-text-muted">{myPosition.rank ? (myPosition.pointsToNextRank ? t('pointsToNext', { count: myPosition.pointsToNextRank }) : t('youLead')) : t('notRanked')}</p>
-            </div>
-          </div>
-          <span className="text-lg font-black text-text">{myPosition.score.toLocaleString()}</span>
+      {podium.length > 0 && (
+        <ol className="grid grid-cols-3 items-end gap-2 sm:gap-3">
+          {podium.map((u, i) => {
+            const place = [1, 0, 2][i];
+            return (
+              <li key={u.id} className="flex min-w-0 flex-col items-center gap-1.5 text-center" style={{ order: i }}>
+                <Avatar name={u.name} tone="surface" className="h-12 w-12 rounded-[14px] text-lg sm:h-14 sm:w-14 sm:rounded-2xl sm:text-xl" />
+                <strong className="w-full truncate font-semibold">{me?.id === u.id ? t('you') : u.name}</strong>
+                <span className="text-[15px] text-mute">{t('pointsCount', { count: u.cumulativeScore })}</span>
+                <span aria-label={t('rankA11y', { rank: u.rank })} role="img" className={cx('w-full rounded-t-[14px] pt-3 font-display text-[26px] font-bold leading-none sm:text-[32px]', STEPS[place])}>
+                  {u.rank}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+
+      {rest.length > 0 && (
+        <div className="overflow-hidden rounded-card border border-line bg-surface">
+          <table className="w-full table-fixed text-left">
+            <thead className="border-b border-line text-sm text-mute">
+              <tr>
+                <th scope="col" className={cx(cell, 'w-16 font-semibold sm:w-24')}>
+                  {t('rankHeader')}
+                </th>
+                <th scope="col" className={cx(cell, 'font-semibold')}>
+                  {t('playerHeader')}
+                </th>
+                <th scope="col" className={cx(cell, 'hidden w-32 text-right font-semibold sm:table-cell')}>
+                  {t('streakHeader')}
+                </th>
+                <th scope="col" className={cx(cell, 'w-24 text-right font-semibold sm:w-32')}>
+                  {t('scoreHeader')}
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {rest.map((u) => {
+                const isMe = me?.id === u.id;
+                return (
+                  <tr key={u.id} aria-current={isMe ? 'true' : undefined} className={isMe ? 'bg-accent-soft' : undefined}>
+                    <td className={cx(cell, 'font-display text-[17px] font-semibold')}>{u.rank}</td>
+                    <th scope="row" className={cx(cell, isMe ? 'font-bold' : 'font-medium')}>
+                      <span className="flex min-w-0 items-center gap-3">
+                        <Avatar name={u.name} className="h-9 w-9 rounded-control text-sm" />
+                        <span className="min-w-0">
+                          <span className="block truncate">{u.name}</span>
+                          <span className="block truncate text-[13px] font-normal text-mute">@{u.username}</span>
+                        </span>
+                      </span>
+                    </th>
+                    <td className={cx(cell, 'hidden text-right sm:table-cell')}>
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-hot">
+                        <Flame className="h-4 w-4" aria-hidden="true" />
+                        {u.currentStreak}
+                      </span>
+                    </td>
+                    <td className={cx(cell, 'text-right font-display text-[17px] font-bold tabular-nums')}>{u.cumulativeScore.toLocaleString()}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 
-      <p className="text-center text-text-muted text-sm">{t('scoresInfo')}</p>
-    </div>
+      {isLoggedIn && me && !meVisible && position && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card bg-action px-5 py-4 text-action-fg">
+          <span className="font-display text-[26px] font-bold">{position.rank ? t('ordinal', { rank: position.rank }) : '–'}</span>
+          <div className="min-w-[180px] flex-1">
+            <strong className="block font-semibold">{t('yourPosition')}</strong>
+            <span className="text-[15px]">{position.rank ? (position.pointsToNextRank ? t('pointsToNext', { count: position.pointsToNextRank }) : t('youLead')) : t('notRanked')}</span>
+          </div>
+          <span className="font-display text-[22px] font-bold">{t('pointsCount', { count: position.score })}</span>
+        </div>
+      )}
+    </>
   );
 }

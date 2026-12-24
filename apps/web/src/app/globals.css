@@ -3,135 +3,133 @@
 @tailwind utilities;
 
 /* ─────────────────────────────────────────────────────────────────────
-   Theme tokens — single source of truth for color across apps/web.
-   Values are RGB triplets so Tailwind's `<alpha-value>` placeholder
-   can compose opacity at usage sites (`bg-brand-500/40` etc.).
-   A future branded theme (indigo/purple/etc.) only needs to override
-   the `--brand-*` vars; the rest stay constant.
+   Theme tokens: the single source of truth for colour across apps/web.
+   Values are RGB triplets so Tailwind's `<alpha-value>` placeholder can
+   compose opacity at usage sites. Names describe the role, not the hue:
+
+   accent  → actions, links, correct answers (teal)
+   hot     → time and streaks (orange)
+   bad     → wrong answers, errors, destructive actions (rose)
+   tile-*  → decorative fills only; text on them uses `tile-ink`
    ───────────────────────────────────────────────────────────────────── */
 
 :root {
   color-scheme: light;
-  /* Semantic neutrals (slate scale, light) */
-  --bg-primary: 248 250 252;       /* slate-50  — page canvas */
-  --bg-secondary: 255 255 255;     /* white     — cards / sections */
-  --surface-elevated: 241 245 249; /* slate-100 — modals, popovers (elevation layer) */
-  --text-primary: 15 23 42;        /* slate-900 */
-  --text-secondary: 100 116 139;   /* slate-500 */
-  --border-color: 226 232 240;     /* slate-200 */
 
-  /* Utility scrim/shadow channels */
-  --overlay-scrim: 0 0 0;
-  --shadow-rgb: 0 0 0;
+  --ground: 241 245 245; /* page canvas */
+  --surface: 255 255 255; /* cards, sidebar, inputs */
+  --sunk: 231 237 237; /* tags, tracks, read-only fields */
+  --line: 214 223 222; /* dividers and card borders */
+  --control: 122 138 136; /* borders of interactive controls (3:1) */
+  --ink: 16 32 31;
+  --mute: 79 96 94;
 
-  /* Status semantics — tuned for hue separation from the teal brand. */
-  --success: 16 185 129;           /* emerald-500 (#10B981) — distinct from teal */
-  --warning: 245 158 11;           /* amber-500  (#F59E0B) */
-  --error: 244 63 94;              /* rose-500   (#F43F5E) — premium, warmer than flat red */
-  --info: 99 102 241;              /* indigo-500 (#6366F1) — avoids teal hue collision */
+  --action: 11 107 98; /* filled buttons */
+  --action-fg: 255 255 255;
+  --accent: 11 107 98; /* teal text, 6:1 on surface */
+  --accent-soft: 218 238 235;
 
-  /* Brand scale (teal, default). Override these to re-skin the app. */
-  --brand-50: 240 253 250;
-  --brand-100: 204 251 241;
-  --brand-300: 94 234 212;
-  --brand-400: 45 212 191;
-  --brand-500: 20 184 166;         /* teal-500, primary brand */
-  --brand-600: 13 148 136;         /* teal-600, hover */
-  --brand-700: 15 118 110;
-  --brand-800: 17 94 89;
-  --brand-900: 19 78 74;
+  --hot: 176 56 10;
+  --hot-soft: 253 232 221;
+  --bad: 179 18 63;
+  --bad-soft: 251 228 234;
 
-  /* Interactive brand — same as brand-500 in light mode (sufficient contrast).
-     Overridden in dark mode to teal-300 for WCAG AA compliance. */
-  --brand-interactive: 20 184 166;
-
-  /* Brand-accent: warm amber/gold — genuine warm-cool contrast against teal.
-     Override only these three vars to adopt a different secondary accent. */
-  --brand-accent-500: 251 191 36;  /* amber-400 (#FBBF24) */
-  --brand-accent-600: 245 158 11;  /* amber-500 (#F59E0B) */
-  --brand-accent-700: 217 119 6;   /* amber-600 (#D97706) */
-
-  /* Glass surfaces */
-  --glass-bg: 255 255 255;
-  --glass-bg-alpha: 0.7;
-  --glass-border: 255 255 255;
-  --glass-border-alpha: 0.5;
+  --tile-b: 255 138 61;
+  --tile-c: 255 201 168;
+  --tile-ink: 43 16 3;
+  --panel: 11 79 73; /* always carries white text */
 }
 
 .dark {
   color-scheme: dark;
-  --bg-primary: 2 6 23;            /* slate-950 */
-  --bg-secondary: 15 23 42;        /* slate-900 */
-  --surface-elevated: 30 41 59;    /* slate-800 */
-  --text-primary: 248 250 252;     /* slate-50 */
-  --text-secondary: 148 163 184;   /* slate-400 */
-  --border-color: 51 65 85;        /* slate-700 — visible on slate-800 surface (bug fix) */
 
-  /* Brand scale stays the same; interactive alias is promoted to teal-300
-     for WCAG AA compliance (~5.6:1 contrast on slate-950). */
-  --brand-50: 240 253 250;
-  --brand-100: 204 251 241;
-  --brand-300: 94 234 212;
-  --brand-400: 45 212 191;
-  --brand-500: 20 184 166;
-  --brand-600: 13 148 136;
-  --brand-700: 15 118 110;
-  --brand-800: 17 94 89;
-  --brand-900: 19 78 74;
+  --ground: 12 22 22;
+  --surface: 20 34 34;
+  --sunk: 29 47 46;
+  --line: 42 62 61;
+  --control: 116 140 138;
+  --ink: 234 242 241;
+  --mute: 163 182 180;
 
-  /* Interactive brand promoted to teal-300 in dark for WCAG AA */
-  --brand-interactive: 94 234 212; /* teal-300 (~5.6:1 contrast on slate-950) */
+  --action: 79 209 191;
+  --action-fg: 6 35 31;
+  --accent: 111 221 205;
+  --accent-soft: 19 64 59;
 
-  /* Brand-accent: warm amber/gold — same hue as light, identical perception */
-  --brand-accent-500: 251 191 36;  /* amber-400 (#FBBF24) */
-  --brand-accent-600: 245 158 11;  /* amber-500 (#F59E0B) */
-  --brand-accent-700: 217 119 6;   /* amber-600 (#D97706) */
+  --hot: 255 157 107;
+  --hot-soft: 59 34 23;
+  --bad: 255 147 169;
+  --bad-soft: 64 26 37;
 
-  /* Status semantics — tuned for hue separation from teal brand */
-  --success: 16 185 129;           /* emerald-500 (#10B981) */
-  --warning: 245 158 11;           /* amber-500  (#F59E0B) */
-  --error: 244 63 94;              /* rose-500   (#F43F5E) */
-  --info: 99 102 241;              /* indigo-500 (#6366F1) */
-
-  /* Glass surfaces — dark variant */
-  --glass-bg: 15 23 42;
-  --glass-bg-alpha: 0.7;
-  --glass-border: 255 255 255;
-  --glass-border-alpha: 0.1;
-}
-
-body {
-  background-color: rgb(var(--bg-primary));
-  color: rgb(var(--text-primary));
-  transition: background-color 0.3s ease, color 0.3s ease;
-  /* Background is overridden per-page for glassmorphism */
-}
-
-@layer components {
-  .page-container {
-    @apply mx-auto max-w-5xl px-4 sm:px-6 md:px-8;
-  }
+  --tile-b: 240 122 48;
+  --tile-c: 242 180 142;
+  --tile-ink: 43 16 3;
+  --panel: 15 58 54;
 }
 
 @layer base {
-  /* Scrollbar Styles */
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+  html {
+    scroll-padding-top: 88px;
   }
-  ::-webkit-scrollbar-track {
-    background: transparent;
+
+  body {
+    @apply bg-ground font-sans text-ink antialiased;
   }
-  ::-webkit-scrollbar-thumb {
-    background: rgb(var(--border-color));
-    border-radius: 4px;
+
+  :focus-visible {
+    outline: 3px solid rgb(var(--tile-b));
+    outline-offset: 2px;
   }
-  ::-webkit-scrollbar-thumb:hover {
-    background: rgb(var(--text-secondary));
+
+  button:disabled {
+    cursor: not-allowed;
   }
+
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: rgb(var(--action));
+  }
+
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgb(var(--border-color)) transparent;
+    scrollbar-color: rgb(var(--control)) transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
+@layer components {
+  /* Legal documents rendered from Markdown. */
+  .prose {
+    --tw-prose-body: rgb(var(--ink));
+    --tw-prose-headings: rgb(var(--ink));
+    --tw-prose-links: rgb(var(--accent));
+    --tw-prose-bold: rgb(var(--ink));
+    --tw-prose-counters: rgb(var(--mute));
+    --tw-prose-bullets: rgb(var(--control));
+    --tw-prose-hr: rgb(var(--line));
+    --tw-prose-quotes: rgb(var(--ink));
+    --tw-prose-quote-borders: rgb(var(--line));
+    --tw-prose-code: rgb(var(--ink));
+    --tw-prose-th-borders: rgb(var(--control));
+    --tw-prose-td-borders: rgb(var(--line));
+  }
+  .prose :is(h1, h2, h3) {
+    @apply font-display;
+  }
+}

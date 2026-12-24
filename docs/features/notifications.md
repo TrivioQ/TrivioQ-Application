@@ -59,7 +59,7 @@ NotificationService.create / createFromTemplate / createAndQueueNotification
 - The offline outbox (`src/lib/outbox.ts`) queues mark-as-read and notification-preference changes made without a connection and replays them on reconnect.
 - Tapping a notification calls `openNotificationTarget(navigation, data)` which maps `data.screen`/`data.kind` to a screen.
 
-**Web** (`lib/webpush.ts`, `components/web-push-subscription.tsx`, `notification-center-dropdown.tsx`, `notification-bell.tsx`, `notification-settings.tsx`, `/dashboard/notifications`):
+**Web** (`lib/webpush.ts`, `components/web-push-subscription.tsx`, `notification-settings.tsx`, unread count in `shell.tsx`, `/dashboard/notifications`):
 
 - Fetches the VAPID public key (`GET /v1/notifications/webpush/public-key`), subscribes via the service worker and posts the subscription to `POST /v1/notifications/webpush/subscribe`.
 - Bell + dropdown show the inbox; preferences UI toggles types and channels.

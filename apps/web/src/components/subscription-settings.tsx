@@ -4,6 +4,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { makeAPICallV1 } from '@/lib/api';
 import { toast } from 'sonner';
+import { useQueryClient } from '@tanstack/react-query';
+import { CalendarDays, Check, LoaderCircle, Minus, Plus, TriangleAlert } from 'lucide-react';
+import { useDropLimits } from '@/lib/queries';
+import { Button, ButtonLink, Card, EmptyState, H2, PageHeader, Skeleton, cx } from './ui';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -27,95 +31,6 @@ function formatDate(iso: string | null, locale: string, fallback: string): strin
   });
 }
 
-// ── Inline SVG icons ──────────────────────────────────────────────────────────
-
-function IconCrown() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M2 20h20M5 20 3 8l4.5 4.5L12 4l4.5 8.5L21 8l-2 12" />
-    </svg>
-  );
-}
-
-function IconVault() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="2" y="4" width="20" height="16" rx="2" />
-      <circle cx="12" cy="12" r="3" />
-      <path d="M15 12h4M5 12h2" />
-    </svg>
-  );
-}
-
-function IconSparkles() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
-    </svg>
-  );
-}
-
-function IconCalendar() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-      <rect x="3" y="4" width="18" height="18" rx="2" />
-      <path d="M16 2v4M8 2v4M3 10h18" />
-    </svg>
-  );
-}
-
-function IconLock() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 mt-0.5">
-      <rect x="3" y="11" width="18" height="11" rx="2" />
-      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-    </svg>
-  );
-}
-
-function IconMinus() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-      <line x1="5" y1="12" x2="19" y2="12" />
-    </svg>
-  );
-}
-
-function IconPlus() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-      <line x1="12" y1="5" x2="12" y2="19" />
-      <line x1="5" y1="12" x2="19" y2="12" />
-    </svg>
-  );
-}
-
-function IconSpinner() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="animate-spin">
-      <path d="M21 12a9 9 0 1 1-6.219-8.56" />
-    </svg>
-  );
-}
-
-function IconZap() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M13 2 3 14h9l-1 8 10-12h-9z" />
-    </svg>
-  );
-}
-
-function IconAlertCircle() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
-      <circle cx="12" cy="12" r="10" />
-      <line x1="12" y1="8" x2="12" y2="12" />
-      <line x1="12" y1="16" x2="12.01" y2="16" />
-    </svg>
-  );
-}
-
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export function SubscriptionSettings() {
@@ -123,6 +38,8 @@ export function SubscriptionSettings() {
   const tc = useTranslations('common');
   const locale = useLocale();
 
+  const queryClient = useQueryClient();
+  const limits = useDropLimits();
   const [data, setData] = useState<SubscriptionData | null>(null);
   const [loadingData, setLoadingData] = useState(true);
   const [fetchError, setFetchError] = useState(false);
@@ -155,7 +72,7 @@ export function SubscriptionSettings() {
         body: { daysToActivate: daysToSpend },
       });
       toast.success(t('vaultActivated'));
-      setLoadingData(true);
+      queryClient.invalidateQueries({ queryKey: ['userProfile'] });
       await fetchStatus();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : t('activationFailed'));
@@ -164,182 +81,131 @@ export function SubscriptionSettings() {
     }
   };
 
-  // ── Loading ────────────────────────────────────────────────────────────────
-
   if (loadingData) {
     return (
-      <section className="bg-bg/70 dark:bg-overlay/50 backdrop-blur-2xl shadow-2xl shadow-brand-500/15 dark:shadow-none rounded-2xl border border-brand-100 dark:border-white/5 p-6 flex items-center justify-center min-h-[200px]">
-        <IconSpinner />
-      </section>
+      <>
+        <PageHeader title={t('title')} />
+        <Skeleton className="h-72" />
+      </>
     );
   }
 
   if (fetchError || !data) {
     return (
-      <section className="bg-bg/70 dark:bg-overlay/50 backdrop-blur-2xl shadow-2xl shadow-brand-500/15 dark:shadow-none rounded-2xl border border-brand-100 dark:border-white/5 p-6 flex items-center gap-3">
-        <span className="text-error">
-          <IconAlertCircle />
-        </span>
-        <p className="text-sm text-error">{t('loadFailed')}</p>
-      </section>
+      <>
+        <PageHeader title={t('title')} />
+        <EmptyState
+          icon={TriangleAlert}
+          title={t('loadFailed')}
+          action={
+            <Button kind="line" onClick={fetchStatus}>
+              {tc('retry')}
+            </Button>
+          }
+        />
+      </>
     );
   }
 
-  const { currentStatus, subscriptionExpiresAt, onDemandTokensAvailable, isAutoRenewalEnabled } = data;
-  const isAutoRenew = currentStatus === 'PREMIUM';
-  const isVault = currentStatus === 'PLUS';
-  const isTrial = currentStatus === 'TRIAL';
-  const isFree = currentStatus === 'FREE';
-  const canActivate = (isFree || isVault || isTrial) && onDemandTokensAvailable > 0;
+  const { currentStatus, subscriptionExpiresAt, onDemandTokensAvailable: banked, isAutoRenewalEnabled } = data;
+  const isPremium = currentStatus === 'PREMIUM';
+  const canActivate = !isPremium && banked > 0;
+  const premiumColumn = 'bg-accent-soft';
+  const cell = 'px-3 py-3.5 text-center sm:px-4';
+
+  const included = (yes: boolean) => (yes ? <Check role="img" aria-label={t('included')} className="mx-auto h-5 w-5 text-accent" /> : <Minus role="img" aria-label={t('notIncluded')} className="mx-auto h-5 w-5 text-mute" />);
+  const rows = [
+    { label: t('rowDrops'), free: t('upTo', { count: limits.free }), premium: <strong>{t('upTo', { count: limits.premium })}</strong> },
+    { label: t('rowOnDemand'), free: included(false), premium: included(true) },
+    { label: t('rowSocial'), free: included(true), premium: included(true) },
+  ];
 
   return (
-    <div className="space-y-6">
-      {/* ── Current Plan ──────────────────────────────────────────────────── */}
-      <section
-        className={`rounded-2xl border p-4 sm:p-6 space-y-5 shadow-2xl dark:shadow-none backdrop-blur-2xl ${isAutoRenew ? 'bg-warning/10 dark:bg-warning/5 border-warning/30 dark:border-warning/20 shadow-warning/10' : isVault ? 'bg-brand-50/50 dark:bg-brand-500/5 border-brand-200/50 dark:border-brand-500/20 shadow-brand-500/15' : 'bg-bg/70 dark:bg-overlay/50 border-brand-100 dark:border-white/5 shadow-brand-500/15'}`}
-      >
-        <div className="flex items-start sm:items-center justify-between gap-4 flex-wrap">
-          <div>
-            <h3 className="text-lg font-bold text-text">{t('currentPlan')}</h3>
-            <p className="text-sm text-text-muted mt-0.5">{t('currentPlanDesc')}</p>
-          </div>
+    <>
+      <PageHeader title={t('title')} sub={t(`status.${currentStatus}`)} />
 
-          {isAutoRenew && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-warning/15 dark:bg-warning/15 text-warning border border-warning/30 dark:border-warning/25">
-              <IconCrown />
-              {t('premium')}
-            </span>
-          )}
-          {isVault && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-brand-100 dark:bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-500/25">
-              <IconVault />
-              {t('plus')}
-            </span>
-          )}
-          {isTrial && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-brand-100 dark:bg-brand-500/15 text-brand-700 dark:text-brand-300 border border-brand-200 dark:border-brand-500/25">
-              <IconSparkles />
-              {t('trial')}
-            </span>
-          )}
-          {isFree && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-bg-secondary dark:bg-white/5 text-text-muted border border-border dark:border-white/10">
-              <IconSparkles />
-              {t('free')}
-            </span>
-          )}
-        </div>
+      {currentStatus !== 'FREE' && subscriptionExpiresAt && (
+        <p className="inline-flex items-center gap-2.5 self-start rounded-option bg-accent-soft px-4 py-3 font-semibold text-accent">
+          <CalendarDays className="h-[18px] w-[18px]" aria-hidden="true" />
+          {t(isPremium && isAutoRenewalEnabled ? 'renewsOn' : 'expiresOn', { date: formatDate(subscriptionExpiresAt, locale, tc('dashPlaceholder')) })}
+        </p>
+      )}
 
-        {isAutoRenew && subscriptionExpiresAt && (
-          <div className="flex items-center gap-2 text-sm text-warning">
-            <IconCalendar />
-            <span>
-              {isAutoRenewalEnabled ? t('nextBillingDate') : t('expiresOn')}
-              <span className="font-semibold">{formatDate(subscriptionExpiresAt, locale, tc('dashPlaceholder'))}</span>
-            </span>
-          </div>
-        )}
-        {(isVault || isTrial) && subscriptionExpiresAt && (
-          <div className="flex items-center gap-2 text-sm text-brand-700 dark:text-brand-300/80">
-            <IconCalendar />
-            <span>
-              {t('expiresOn')}
-              <span className="font-semibold text-brand-900 dark:text-brand-200">{formatDate(subscriptionExpiresAt, locale, tc('dashPlaceholder'))}</span>
-            </span>
-          </div>
-        )}
+      <div className="overflow-hidden rounded-card border border-line bg-surface">
+        <table className="w-full table-fixed">
+          <thead className="border-b border-line">
+            <tr>
+              <th scope="col" className="w-[44%] px-3 py-4 text-left text-[15px] font-semibold text-mute sm:px-4">
+                {t('compare')}
+              </th>
+              <th scope="col" className="px-3 py-4 font-display text-lg font-bold sm:text-xl">
+                {t('free')}
+              </th>
+              <th scope="col" className={cx('px-3 py-4 font-display text-lg font-bold sm:text-xl', premiumColumn)}>
+                {t('premium')}
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {rows.map((row) => (
+              <tr key={row.label}>
+                <th scope="row" className="px-3 py-3.5 text-left font-medium sm:px-4">
+                  {row.label}
+                </th>
+                <td className={cell}>{row.free}</td>
+                <td className={cx(cell, premiumColumn)}>{row.premium}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
-        {isFree && (
-          <button className="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white px-5 py-2.5 rounded-xl text-sm font-bold transition-all">
-            <IconZap />
-            {t('upgradeToPremium')}
-          </button>
-        )}
-      </section>
-
-      {/* ── Premium Vault ─────────────────────────────────────────────────── */}
-      <section className="bg-bg/70 dark:bg-overlay/50 backdrop-blur-2xl shadow-2xl shadow-brand-500/15 dark:shadow-none rounded-2xl border border-brand-100 dark:border-white/5 p-4 sm:p-6 space-y-5">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <h3 className="text-lg font-bold text-text">{t('bankedDaysTitle')}</h3>
-            <p className="text-sm text-text-muted mt-0.5">{t('bankedDaysDesc')}</p>
-          </div>
-          <div className="flex items-center gap-2 bg-brand-50 dark:bg-brand-500/10 border border-brand-200 dark:border-brand-500/20 rounded-xl px-4 py-2">
-            <span className="text-brand-600 dark:text-brand-400">
-              <IconVault />
-            </span>
-            <span className="text-2xl font-extrabold text-text tabular-nums">{onDemandTokensAvailable}</span>
-            <span className="text-xs font-semibold text-brand-600 dark:text-brand-400 leading-tight">
-              {t('banked')}
-              <br />
-              {t('days')}
-            </span>
+      <Card className="flex flex-wrap items-center gap-6">
+        <div className="flex min-w-[260px] flex-1 flex-col gap-2">
+          <H2>{t('bankedDaysTitle')}</H2>
+          <p className="text-mute">{t('bankedDaysDesc')}</p>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+            {banked > 0 && banked <= 10 && (
+              <div aria-hidden="true" className="flex flex-wrap gap-1.5">
+                {Array.from({ length: banked }, (_, i) => (
+                  <span key={i} className={cx('h-9 w-9 rounded-control', canActivate && i < daysToSpend ? 'bg-tile-b' : 'bg-tile-c')} />
+                ))}
+              </div>
+            )}
+            <strong className="font-display text-xl font-bold">{t('banked', { count: banked })}</strong>
           </div>
         </div>
-
-        {isAutoRenew && (
-          <div className="flex items-start gap-3 rounded-xl border border-warning/40 dark:border-warning/20 bg-warning/5 dark:bg-warning/5 px-4 py-3.5">
-            <span className="text-warning">
-              <IconLock />
-            </span>
-            <p className="text-sm text-warning leading-relaxed">{t('daysLockedMessage')}</p>
-          </div>
-        )}
 
         {canActivate && (
-          <div className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold uppercase tracking-wider text-text-muted">{t('daysToActivate')}</label>
-              <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                <div className="flex items-center gap-3">
-                  <button
-                    onClick={() => setDaysToSpend((v) => Math.max(1, v - 1))}
-                    disabled={daysToSpend <= 1}
-                    className="w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg border border-border dark:border-white/10 bg-bg-secondary hover:bg-bg-secondary/70 dark:bg-bg-secondary-dark dark:hover:bg-text-muted/20 text-text disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <IconMinus />
-                  </button>
-                  <input
-                    type="number"
-                    min={1}
-                    max={onDemandTokensAvailable}
-                    value={daysToSpend}
-                    onChange={(e) => {
-                      const v = parseInt(e.target.value, 10);
-                      if (!isNaN(v)) setDaysToSpend(Math.min(onDemandTokensAvailable, Math.max(1, v)));
-                    }}
-                    className="w-20 text-center bg-bg-secondary dark:bg-bg-secondary-dark border border-border dark:border-white/10 rounded-xl px-3 py-2 text-text font-bold text-lg focus:outline-none focus:ring-2 focus:ring-brand-500 tabular-nums"
-                  />
-                  <button
-                    onClick={() => setDaysToSpend((v) => Math.min(onDemandTokensAvailable, v + 1))}
-                    disabled={daysToSpend >= onDemandTokensAvailable}
-                    className="w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center rounded-lg border border-border dark:border-white/10 bg-bg-secondary hover:bg-bg-secondary/70 dark:bg-bg-secondary-dark dark:hover:bg-text-muted/20 text-text disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-                  >
-                    <IconPlus />
-                  </button>
-                </div>
-                <span className="text-sm text-text-muted">{t('ofAvailable', { n: onDemandTokensAvailable })}</span>
-              </div>
+          <div className="flex flex-col gap-3">
+            <div role="group" aria-label={t('daysToActivate')} className="flex items-center gap-1.5">
+              <Button kind="line" className="w-[46px] !px-0" aria-label={t('oneLess')} onClick={() => setDaysToSpend((v) => Math.max(1, v - 1))} disabled={daysToSpend <= 1}>
+                <Minus className="h-[18px] w-[18px]" aria-hidden="true" />
+              </Button>
+              <span aria-live="polite" className="min-w-[92px] text-center font-display text-xl font-bold">
+                {t('dayCount', { count: daysToSpend })}
+              </span>
+              <Button kind="line" className="w-[46px] !px-0" aria-label={t('oneMore')} onClick={() => setDaysToSpend((v) => Math.min(banked, v + 1))} disabled={daysToSpend >= banked}>
+                <Plus className="h-[18px] w-[18px]" aria-hidden="true" />
+              </Button>
             </div>
-
-            <button onClick={handleActivate} disabled={activating} className="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white px-6 py-2.5 rounded-xl text-sm font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed">
-              {activating ? (
-                <>
-                  <IconSpinner />
-                  {t('activating')}
-                </>
-              ) : (
-                <>
-                  <IconZap />
-                  {t('activateDays', { count: daysToSpend })}
-                </>
-              )}
-            </button>
+            <Button onClick={handleActivate} disabled={activating}>
+              {activating && <LoaderCircle className="h-[18px] w-[18px] animate-spin" aria-hidden="true" />}
+              {activating ? t('activating') : t('activateDays', { count: daysToSpend })}
+            </Button>
           </div>
         )}
 
-        {(isFree || isVault || isTrial) && onDemandTokensAvailable === 0 && <p className="text-sm text-text-muted italic">{t('noBankedDays')}</p>}
-      </section>
-    </div>
+        {isPremium && banked > 0 && <p className="w-full text-[15px] text-mute">{t('daysLockedMessage')}</p>}
+        {!isPremium && banked === 0 && (
+          <div className="flex w-full flex-wrap gap-2.5">
+            <ButtonLink href="/friends">{t('inviteFriends')}</ButtonLink>
+            <ButtonLink href="/leaderboard" kind="line">
+              {t('seeLeaderboard')}
+            </ButtonLink>
+          </div>
+        )}
+      </Card>
+    </>
   );
 }

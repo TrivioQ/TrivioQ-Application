@@ -1,88 +1,45 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useTranslations, useLocale } from 'next-intl';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { CheckCircle2, Eye, XCircle } from 'lucide-react';
+import { ChevronDown, RotateCcw } from 'lucide-react';
 import type { DropHistoryFilter, DropHistoryItem } from '@trivioq/shared-types';
 import { api } from '@/lib/queries';
+import { formatClock } from '@/lib/format';
 import { MarkdownContent } from '@/components/markdown-content';
+import { DropRow } from '@/components/dashboard/drop-row';
+import { Button, ButtonLink, EmptyState, H2, Page, PageHeader, Segmented, Skeleton, Tag } from '@/components/ui';
 
 const FILTERS: DropHistoryFilter[] = ['all', 'correct', 'incorrect', 'revealed'];
+const LEVEL = { EASY: 'easy', MEDIUM: 'medium', HARD: 'hard' } as const;
 
-const DIFF_COLOR: Record<string, string> = {
-  EASY: 'text-success bg-success/10',
-  MEDIUM: 'text-brand-400 bg-brand-400/10',
-  HARD: 'text-error bg-error/10',
-};
-
-function Chip({ label, selected, onClick }: { label: string; selected: boolean; onClick: () => void }) {
-  return (
-    <button aria-pressed={selected} onClick={onClick} className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${selected ? 'border-brand-500 bg-brand-500/15 text-brand-600 dark:text-brand-300' : 'border-border dark:border-white/10 text-text-muted hover:text-text'}`}>
-      {label}
-    </button>
-  );
-}
-
-function DropCard({ drop, locale }: { drop: DropHistoryItem; locale: string }) {
+function HistoryRow({ drop, locale }: { drop: DropHistoryItem; locale: string }) {
   const t = useTranslations('history');
-  const [open, setOpen] = useState(false);
-  const selected = drop.question.choices.find((c) => c.id === drop.selectedChoiceId);
-  const correct = drop.question.choices.find((c) => c.isCorrect);
-  const status = drop.revealedAnswer ? 'revealed' : drop.wasCorrect ? 'correct' : 'incorrect';
+  const tc = useTranslations('common');
+  const { categories, difficultyLevel, explanationText } = drop.question;
 
   return (
-    <li className="rounded-2xl bg-bg/70 dark:bg-white/5 border border-brand-100 dark:border-white/10 p-4 sm:p-5 space-y-3">
-      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-        <span className={`rounded-full px-2 py-0.5 font-semibold uppercase ${DIFF_COLOR[drop.question.difficultyLevel]}`}>{drop.question.difficultyLevel}</span>
-        {drop.question.categories[0] && <span className="rounded-full bg-text-muted/10 px-2 py-0.5 text-text-muted">{drop.question.categories[0].name}</span>}
-        <span className="ml-auto text-text-muted">{drop.answeredAt ? new Date(drop.answeredAt).toLocaleString(locale, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}</span>
-      </div>
-
-      <div className="text-sm font-semibold text-text">
-        <MarkdownContent>{drop.question.questionText}</MarkdownContent>
-      </div>
-
-      <div className="rounded-xl bg-bg-secondary/60 dark:bg-white/5 p-3 text-xs space-y-1">
-        {selected && (
-          <p>
-            <span className="text-text-muted">{t('yourAnswer')} </span>
-            <span className={drop.wasCorrect ? 'text-success font-semibold' : 'text-error font-semibold'}>
-              {drop.wasCorrect ? '✓ ' : '✗ '}
-              {selected.text}
-            </span>
-          </p>
-        )}
-        {!drop.wasCorrect && correct && (
-          <p>
-            <span className="text-text-muted">{t('correctAnswer')} </span>
-            <span className="text-success font-semibold">{correct.text}</span>
-          </p>
-        )}
-      </div>
-
-      {drop.question.explanationText && (
-        <div>
-          <button aria-expanded={open} onClick={() => setOpen((o) => !o)} className="text-xs font-bold text-brand-500 hover:text-brand-400">
-            {open ? `▾ ${t('hideExplanation')}` : `▸ ${t('whyAnswer')}`}
-          </button>
-          {open && (
-            <div className="mt-2 rounded-xl bg-brand-500/10 p-3 text-xs text-text-muted">
-              <MarkdownContent>{drop.question.explanationText}</MarkdownContent>
-            </div>
-          )}
+    <details className="group">
+      <summary className="flex cursor-pointer items-start gap-3.5 py-4">
+        <DropRow drop={drop} time={drop.answeredAt ? formatClock(drop.answeredAt, locale) : tc('dashPlaceholder')} />
+        <ChevronDown className="mt-2 h-[18px] w-[18px] shrink-0 text-mute transition-transform group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="flex flex-col gap-3 pb-5 sm:pl-[50px]">
+        <div className="flex flex-wrap gap-2">
+          {categories.map((c) => (
+            <Tag key={c.name}>{c.name}</Tag>
+          ))}
+          <Tag>{tc(LEVEL[difficultyLevel])}</Tag>
+          {drop.usedHint && <Tag>{t('hintUsed', { count: drop.hintCostDeducted })}</Tag>}
         </div>
-      )}
-
-      <div className="flex items-center justify-between border-t border-border dark:border-white/10 pt-3 text-xs">
-        <span className={`flex items-center gap-1.5 font-semibold ${status === 'correct' ? 'text-success' : status === 'revealed' ? 'text-warning' : 'text-error'}`}>
-          {status === 'correct' ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> : status === 'revealed' ? <Eye className="h-4 w-4" aria-hidden="true" /> : <XCircle className="h-4 w-4" aria-hidden="true" />}
-          {t(`filter.${status}`)}
-        </span>
-        {drop.pointsAwarded > 0 && <span className="font-bold text-brand-500">{t('pointsAwarded', { count: drop.pointsAwarded })}</span>}
+        {explanationText && (
+          <div className="max-w-[65ch] text-[15px] text-mute">
+            <MarkdownContent>{explanationText}</MarkdownContent>
+          </div>
+        )}
       </div>
-    </li>
+    </details>
   );
 }
 
@@ -108,63 +65,80 @@ export function HistoryView() {
     getNextPageParam: (last) => last.nextCursor,
   });
 
-  const drops = useMemo(() => data?.pages.flatMap((p) => p.drops) ?? [], [data]);
+  // Newest first, grouped by the viewer's calendar day.
+  const days = useMemo(() => {
+    const groups: { key: string; label: string; drops: DropHistoryItem[] }[] = [];
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    for (const drop of data?.pages.flatMap((p) => p.drops) ?? []) {
+      const date = drop.answeredAt ? new Date(drop.answeredAt) : null;
+      const key = date?.toDateString() ?? '';
+      let group = groups[groups.length - 1];
+      if (!group || group.key !== key) {
+        const label = key === today.toDateString() ? t('today') : key === yesterday.toDateString() ? t('yesterday') : (date?.toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric' }) ?? '');
+        group = { key, label, drops: [] };
+        groups.push(group);
+      }
+      group.drops.push(drop);
+    }
+    return groups;
+  }, [data, locale, t]);
+
+  const unfiltered = filter === 'all' && !category;
 
   return (
-    <div className="min-h-screen text-text">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight">{t('title')}</h1>
-            <p className="text-text-muted mt-2">{t('subtitle')}</p>
-          </div>
-          <Link href="/review" className="rounded-xl border border-brand-500/40 bg-brand-500/10 px-4 py-2 text-sm font-semibold text-brand-600 dark:text-brand-300 hover:bg-brand-500/20 transition-colors">
-            🧠 {t('reviewMistakes')}
-          </Link>
-        </div>
+    <Page className="max-w-[956px]">
+      <PageHeader
+        title={t('title')}
+        sub={t('subtitle')}
+        right={
+          <ButtonLink href="/review" kind="soft" icon={RotateCcw}>
+            {t('reviewMistakes')}
+          </ButtonLink>
+        }
+      />
 
-        <div className="space-y-3">
-          <div role="group" aria-label={t('filterLabel')} className="flex gap-2 overflow-x-auto pb-1">
-            {FILTERS.map((f) => (
-              <Chip key={f} label={t(`filter.${f}`)} selected={filter === f} onClick={() => setFilter(f)} />
-            ))}
-          </div>
-          {knownCategories.length > 1 && (
-            <div role="group" aria-label={t('categoryLabel')} className="flex gap-2 overflow-x-auto pb-1">
-              <Chip label={t('allCategories')} selected={category === null} onClick={() => setCategory(null)} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented label={t('filterLabel')} value={filter} onChange={setFilter} options={FILTERS.map((f) => ({ value: f, label: t(`filter.${f}`) }))} />
+        {knownCategories.length > 1 && (
+          <label className="flex items-center gap-2.5 text-[15px] font-semibold">
+            {t('categoryLabel')}
+            <select value={category ?? ''} onChange={(e) => setCategory(e.target.value || null)} className="h-[46px] max-w-[220px] rounded-control border border-control bg-surface px-3 font-normal text-ink">
+              <option value="">{t('allCategories')}</option>
               {knownCategories.map((c) => (
-                <Chip key={c} label={c} selected={category === c} onClick={() => setCategory(category === c ? null : c)} />
+                <option key={c}>{c}</option>
               ))}
-            </div>
-          )}
-        </div>
-
-        {isLoading ? (
-          <div className="space-y-3" aria-busy="true">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-36 rounded-2xl bg-bg/70 dark:bg-white/5 animate-pulse" />
-            ))}
-          </div>
-        ) : isError ? (
-          <p className="py-16 text-center text-error">{t('error')}</p>
-        ) : drops.length === 0 ? (
-          <p className="py-16 text-center text-text-muted">{filter === 'all' && !category ? t('empty') : t('emptyFiltered')}</p>
-        ) : (
-          <ul className="space-y-3">
-            {drops.map((d) => (
-              <DropCard key={d.id} drop={d} locale={locale} />
-            ))}
-          </ul>
-        )}
-
-        {hasNextPage && (
-          <div className="flex justify-center">
-            <button onClick={() => fetchNextPage()} disabled={isFetchingNextPage} className="rounded-xl bg-brand-600 hover:bg-brand-500 disabled:opacity-50 px-6 py-2.5 text-sm font-semibold text-white transition-colors">
-              {isFetchingNextPage ? t('loadingMore') : t('loadMore')}
-            </button>
-          </div>
+            </select>
+          </label>
         )}
       </div>
-    </div>
+
+      {isLoading ? (
+        <Skeleton className="h-[360px]" />
+      ) : isError ? (
+        <EmptyState title={t('error')} />
+      ) : days.length === 0 ? (
+        <EmptyState title={unfiltered ? t('emptyTitle') : t('emptyFilteredTitle')} body={unfiltered ? t('empty') : t('emptyFiltered')} />
+      ) : (
+        days.map((day) => (
+          <section key={day.key} className="flex flex-col gap-3">
+            <H2 className="text-xl">{day.label}</H2>
+            <div className="divide-y divide-line rounded-card border border-line bg-surface px-4 sm:px-6">
+              {day.drops.map((d) => (
+                <HistoryRow key={d.id} drop={d} locale={locale} />
+              ))}
+            </div>
+          </section>
+        ))
+      )}
+
+      {hasNextPage && (
+        <div className="flex justify-center">
+          <Button kind="line" onClick={() => fetchNextPage()} disabled={isFetchingNextPage}>
+            {isFetchingNextPage ? t('loadingMore') : t('loadMore')}
+          </Button>
+        </div>
+      )}
+    </Page>
   );
 }

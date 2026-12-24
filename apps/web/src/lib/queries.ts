@@ -8,6 +8,16 @@ import { useAuth } from '../context/auth-provider';
 export type LeaderboardScope = 'global' | 'friends';
 export type LeaderboardPeriod = 'weekly' | 'monthly' | 'alltime';
 
+export interface InboxItem {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  data?: Record<string, any> | null;
+  isRead: boolean;
+  createdAt: string;
+}
+
 export const api = {
   today: () => makeAPICallV1<TodayProgress>('users/me/today'),
   dropHistory: ({ filter, category, cursor, limit = 15 }: { filter: DropHistoryFilter; category: string | null; cursor?: string | null; limit?: number }) => {
@@ -23,6 +33,11 @@ export const api = {
   referrals: () => makeAPICallV1<ReferralStats>('users/me/referrals'),
   searchUsers: async (q: string) => (await makeAPICallV1<{ users: UserSearchResult[] }>(`users/search?q=${encodeURIComponent(q)}`)).users,
   notificationPrefs: async () => (await makeAPICallV1<{ preferences: NotificationPreferences }>('notifications/preferences')).preferences,
+  unreadCount: async () => (await makeAPICallV1<{ unreadCount: number }>('notifications/unread-count')).unreadCount,
+  inbox: async () => (await makeAPICallV1<{ notifications: InboxItem[] }>('notifications/inbox?limit=100')).notifications ?? [],
+  readNotification: (id: string) => makeAPICallV1(`notifications/${id}/read`, { method: 'POST' }),
+  readAllNotifications: () => makeAPICallV1('notifications/read-all', { method: 'POST' }),
+  info: () => makeAPICallV1<{ maxDropsPremium?: number; maxDropsFree?: number }>('info'),
   updateNotificationPrefs: async (prefs: Partial<NotificationPreferences>) => (await makeAPICallV1<{ preferences: NotificationPreferences }>('notifications/preferences', { method: 'PUT', body: prefs })).preferences,
 };
 
@@ -34,6 +49,18 @@ export function useToday() {
 export function useLeaderboardPosition(scope: LeaderboardScope, period: LeaderboardPeriod, enabled = true) {
   const { user } = useAuth();
   return useQuery({ queryKey: ['leaderboardMe', scope, period], queryFn: () => api.leaderboardMe(scope, period), enabled: !!user && enabled });
+}
+
+/** Badge count for the navigation. Polls, so new drops show up without a reload. */
+export function useUnreadCount() {
+  const { user } = useAuth();
+  return useQuery({ queryKey: ['notifications', 'unread'], queryFn: api.unreadCount, enabled: !!user, refetchInterval: 30_000 });
+}
+
+/** Daily limits set by the admin, with the documented defaults while loading. */
+export function useDropLimits() {
+  const { data } = useQuery({ queryKey: ['info'], queryFn: api.info, staleTime: 60 * 60_000 });
+  return { free: data?.maxDropsFree ?? 25, premium: data?.maxDropsPremium ?? 100 };
 }
 
 /** "in 2h 15m" style label for an upcoming ISO time. */

@@ -401,7 +401,7 @@ export function initStreakAtRiskCron() {
       await notificationService.createAndQueueNotification({
         userId: user.id,
         type: 'STREAK_REMINDER',
-        title: `Your ${user.currentStreak}-day streak is at risk 🔥`,
+        title: `Keep your streak of ${user.currentStreak} going 🔥`,
         body: `You haven't answered a drop today. Your active window closes in about ${Math.round(minutesLeft / 60) || 1} hour${minutesLeft > 90 ? 's' : ''}.`,
         data: { kind: 'streak_at_risk', screen: 'home' },
         channels: { push: true, email: false },

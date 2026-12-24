@@ -3,14 +3,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { useQueryClient } from '@tanstack/react-query';
+import { Eye, Lightbulb, Timer, Zap } from 'lucide-react';
+import { reachedStreakMilestone } from '@trivioq/shared-types';
 import { makeAPICallV1, APIError } from '../../lib/api';
+import { formatUntil, useToday } from '@/lib/queries';
 import { useConfirm } from '../confirm-modal';
-import { Hourglass, Gift, Lightbulb } from 'lucide-react';
 import { MarkdownContent } from '../markdown-content';
 import { MilestoneModal } from '../milestone-modal';
 import { ShareCardButton } from '../share-card-button';
-import { reachedStreakMilestone } from '@trivioq/shared-types';
-import { formatUntil, useLeaderboardPosition, useToday } from '@/lib/queries';
+import { Button, ButtonLink, H2, OptionButton, StackCard, Tag, cx, type OptionState } from '../ui';
 
 interface ActiveDrop {
   dropId: string;
@@ -37,12 +38,6 @@ interface SubmitResult {
   newTotalScore: number;
   category?: string;
 }
-
-const DIFF_COLOR: Record<string, string> = {
-  easy: 'text-success bg-success/10 border-success/20',
-  medium: 'text-brand-400 bg-brand-400/10 border-brand-400/20',
-  hard: 'text-error bg-error/10 border-error/20',
-};
 
 function formatTime(seconds: number) {
   const m = Math.floor(seconds / 60)
@@ -81,7 +76,6 @@ export default function ActiveDropCard() {
   const tDash = useTranslations('dashboard');
   const [milestone, setMilestone] = useState<number | null>(null);
   const { data: today } = useToday();
-  const { data: weekRank } = useLeaderboardPosition('global', 'weekly', !drop);
 
   const handleOnDemand = async () => {
     setOnDemandLoading(true);
@@ -120,6 +114,12 @@ export default function ActiveDropCard() {
     fetchActiveDrop();
   }, [fetchActiveDrop]);
 
+  // The day strip on the same screen shows whether a drop is live.
+  const isLive = !!drop && !submitResult && !isExpired;
+  useEffect(() => {
+    queryClient.setQueryData(['activeDrop'], isLive ? { dropId: drop!.dropId } : null);
+  }, [queryClient, isLive, drop]);
+
   useEffect(() => {
     if (drop?.answerDeadline) setRevealed(true);
   }, [drop?.answerDeadline]);
@@ -142,13 +142,13 @@ export default function ActiveDropCard() {
     return () => clearInterval(id);
   }, [effectiveDeadline, submitResult]);
 
-  const handleSubmit = async () => {
-    if (!drop || isExpired || submitting || submitResult || selectedOption === null) return;
+  const handleSubmit = async (option = selectedOption) => {
+    if (!drop || isExpired || submitting || submitResult || option === null) return;
     setSubmitting(true);
     try {
       const result = await makeAPICallV1<SubmitResult>(`drops/${drop.dropId}/submit`, {
         method: 'POST',
-        body: { selectedOptionIndex: selectedOption },
+        body: { selectedOptionIndex: option },
       });
       setSubmitResult(result);
       if (result.correctOptionIndex !== null) {
@@ -168,7 +168,7 @@ export default function ActiveDropCard() {
   const handleHint = async () => {
     if (!drop || hintText || hintLoading || isExpired || drop.usedHint) return;
     const ok = await confirm({
-      title: t('hintLabel', { cost: drop.hintCost }),
+      title: t('hintTitle'),
       message: t('hintConfirm', { cost: drop.hintCost }),
     });
     if (!ok) return;
@@ -240,236 +240,202 @@ export default function ActiveDropCard() {
     setError(null);
   };
 
+  const requestDrop = (
+    <Button kind="line" icon={Zap} onClick={handleOnDemand} disabled={onDemandLoading}>
+      {onDemandLoading ? t('requesting') : t('requestNextQuestion')}
+    </Button>
+  );
+  const requestError = onDemandError && (
+    <p role="alert" className="text-[15px] text-hot">
+      {onDemandError}
+    </p>
+  );
+  const body = 'flex flex-col justify-center gap-3.5 sm:min-h-[368px]';
+
   if (loading) {
     return (
-      <div className="rounded-2xl bg-bg/70 dark:bg-white/5 backdrop-blur-2xl shadow-2xl shadow-brand-500/15 dark:shadow-none border border-brand-100 dark:border-white/10 p-6 animate-pulse">
-        <div className="h-4 w-32 bg-text-muted/20 dark:bg-white/10 rounded mb-3" />
-        <div className="h-3 w-48 bg-text-muted/10 dark:bg-white/5 rounded" />
-      </div>
+      <StackCard>
+        <div aria-busy="true" className={cx(body, 'min-h-[220px] animate-pulse')}>
+          <div className="h-7 w-2/3 rounded-lg bg-sunk" />
+          <div className="h-4 w-1/2 rounded-lg bg-sunk" />
+        </div>
+      </StackCard>
     );
   }
 
   if (error) {
     return (
-      <div className="rounded-2xl bg-error/10 border border-error/20 p-4 sm:p-6 flex items-center justify-between">
-        <p className="text-sm text-error">{error}</p>
-        <button onClick={fetchActiveDrop} className="text-xs text-error/80 hover:text-error underline">
-          {commonT('retry')}
-        </button>
-      </div>
+      <StackCard>
+        <div role="alert" className={body}>
+          <p className="text-bad">{error}</p>
+          <div>
+            <Button kind="line" onClick={fetchActiveDrop}>
+              {commonT('retry')}
+            </Button>
+          </div>
+        </div>
+      </StackCard>
     );
   }
 
   if (!drop) {
     return (
-      <div className="rounded-2xl bg-bg/70 dark:bg-white/5 backdrop-blur-2xl shadow-2xl shadow-brand-500/15 dark:shadow-none border border-brand-100 dark:border-white/10 overflow-hidden">
-        <div className="px-4 sm:px-6 py-4 border-b border-border dark:border-white/10 flex items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-semibold text-text-muted flex items-center gap-2">
-              <span className="inline-flex h-2 w-2 rounded-full bg-text-muted/60" />
-              {t('activeDrop')}
-            </p>
-            <p className="text-xs text-text-muted mt-0.5">{t('noQuestionActive')}</p>
+      <StackCard>
+        <div className={body}>
+          <H2 className="text-2xl sm:text-[28px]">{t('noActiveQuestion')}</H2>
+          <p className="max-w-[52ch] text-mute">
+            {today?.nextDropAt && `${tDash('nextDropAt', { when: formatUntil(today.nextDropAt, tDash) })}. `}
+            {t('noActiveDesc')}
+          </p>
+          <div className="flex flex-wrap gap-2.5">
+            {requestDrop}
+            <ButtonLink href="/review" kind="line">
+              {tDash('reviewMistakes')}
+            </ButtonLink>
           </div>
-          <p className="text-lg font-mono font-bold text-text-muted">--:--</p>
+          {requestError}
         </div>
-        <div className="px-4 sm:px-6 py-8 flex flex-col items-center gap-3 text-center">
-          <Hourglass className="w-10 h-10 text-text-muted" />
-          <p className="text-sm font-semibold text-text">{t('noActiveQuestion')}</p>
-          <p className="text-xs text-text-muted max-w-xs leading-relaxed">{today?.nextDropAt ? tDash('nextDropAt', { when: formatUntil(today.nextDropAt, tDash) }) : t('noActiveDesc')}</p>
-          {today?.lastResult && (
-            <p className="text-xs font-semibold text-text">
-              <span aria-hidden="true">{today.lastResult.revealedAnswer ? '👁 ' : today.lastResult.wasCorrect ? '✅ ' : '❌ '}</span>
-              {tDash('lastResult', { category: today.lastResult.category ?? '—', points: today.lastResult.pointsAwarded })}
-            </p>
-          )}
-          {weekRank?.rank != null && (
-            <p className="text-xs text-text-muted">
-              {tDash('rankThisWeekShort', { rank: weekRank.rank })}
-              {weekRank.pointsToNextRank ? ` · ${tDash('pointsToNext', { count: weekRank.pointsToNextRank })}` : ''}
-            </p>
-          )}
-          <button onClick={handleOnDemand} disabled={onDemandLoading} className="mt-2 rounded-xl bg-brand-600 hover:bg-brand-700 dark:bg-brand-600/20 dark:hover:bg-brand-600/30 border border-brand-600 dark:border-brand-500/30 disabled:opacity-50 disabled:cursor-not-allowed px-5 py-2 text-sm text-white dark:text-brand-300 font-medium transition-colors">
-            {onDemandLoading ? t('requesting') : t('requestNextQuestion')}
-          </button>
-          {onDemandError && <p className="text-xs text-warning mt-1">{onDemandError}</p>}
-        </div>
-      </div>
+      </StackCard>
     );
   }
 
   const isAnswerKnown = revealedCorrectIndex !== null;
-  const timerUrgent = timeLeft !== null && timeLeft <= 60;
+  const clock = timeLeft !== null ? formatTime(timeLeft) : '--:--';
+
+  const optionState = (index: number): OptionState => {
+    if (submitResult || isAnswerKnown) {
+      if (index === revealedCorrectIndex) return 'correct';
+      if (submitResult && !submitResult.revealedAnswer && index === selectedOption) return 'wrong';
+      return 'dim';
+    }
+    if (isExpired) return 'dim';
+    return index === selectedOption ? 'selected' : 'idle';
+  };
 
   return (
-    <div className="rounded-2xl bg-bg/70 dark:bg-white/5 backdrop-blur-2xl shadow-2xl shadow-brand-500/15 dark:shadow-none border border-brand-100 dark:border-white/10 overflow-hidden">
+    <StackCard>
       <MilestoneModal streak={milestone} onClose={() => setMilestone(null)} />
-      {/* Header */}
-      <div className="px-4 sm:px-6 py-4 border-b border-border dark:border-white/10 flex items-center justify-between gap-3">
-        <div>
-          <p className="text-sm font-semibold text-text flex items-center gap-2">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-brand-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-brand-500" />
-            </span>
-            {t('activeDrop')}
-          </p>
-          <p className="text-xs text-text-muted mt-0.5">{t('answerBeforeTimer')}</p>
-        </div>
-
-        {/* Timer */}
-        <div className="text-right">
-          {submitResult ? (
-            <p className="text-lg font-mono font-bold text-text-muted">--:--</p>
-          ) : (
-            <p role="timer" aria-label={t('timeLeftA11y', { time: timeLeft !== null ? formatTime(timeLeft) : '--:--' })} className={`text-lg font-mono font-bold tabular-nums ${isExpired ? 'text-error' : timerUrgent ? 'text-warning' : 'text-brand-300'}`}>
-              {timeLeft !== null ? formatTime(timeLeft) : '--:--'}
-            </p>
-          )}
-          {isExpired && !submitResult && (
-            <div className="flex flex-col items-end gap-1">
-              <p className="text-[10px] font-bold text-error uppercase tracking-widest">{t('expired')}</p>
-              <button onClick={handleOnDemand} disabled={onDemandLoading} className="rounded-lg bg-brand-600 hover:bg-brand-700 dark:bg-brand-600/20 dark:hover:bg-brand-600/30 border border-brand-600 dark:border-brand-500/30 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1 text-[11px] text-white dark:text-brand-300 font-medium transition-colors">
-                {onDemandLoading ? t('requesting') : t('requestNew')}
-              </button>
-              {onDemandError && <p className="text-[10px] text-warning text-right max-w-[160px]">{onDemandError}</p>}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="px-4 sm:px-6 py-5 space-y-4">
-        {/* Difficulty + category badges */}
-        <div className="flex flex-wrap gap-2">
-          <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${DIFF_COLOR[drop.difficulty]}`}>{drop.difficulty}</span>
-          <span className="inline-flex items-center rounded-full border border-text-muted/40 dark:border-white/10 bg-text-muted/10 dark:bg-white/5 px-2.5 py-0.5 text-[11px] text-text-muted">{drop.category}</span>
-          <span className="inline-flex items-center rounded-full border border-brand-500/20 bg-brand-500/10 px-2.5 py-0.5 text-[11px] text-brand-300">
-            {drop.pointsValue} {t('pts')}
-          </span>
-        </div>
-
-        {/* Mystery → Reveal */}
-        {!revealed ? (
-          <div className="text-center py-4 flex flex-col items-center">
-            <Gift className="w-10 h-10 mb-3 text-brand-400" />
-            <p className="text-sm text-text-muted mb-4">{t('newQuestionWaiting')}</p>
-            <button onClick={handleRevealQuestion} disabled={isExpired || revealQuestionLoading} className="rounded-xl bg-brand-600 hover:bg-brand-700 disabled:bg-text-muted disabled:cursor-not-allowed px-6 py-2.5 text-sm font-semibold text-white transition-colors">
-              {revealQuestionLoading ? t('revealLoading') : t('revealQuestion')}
-            </button>
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            <Tag>{drop.category}</Tag>
+            <Tag>{commonT(drop.difficulty)}</Tag>
+            <Tag>{t('pointsValue', { count: drop.pointsValue })}</Tag>
           </div>
+          {!submitResult && (
+            <span role="timer" aria-label={t('timeLeftA11y', { time: clock })} className="inline-flex items-center gap-2 font-display text-[22px] font-bold tabular-nums text-hot">
+              <Timer className="h-5 w-5" aria-hidden="true" />
+              {clock}
+            </span>
+          )}
+        </div>
+
+        {isExpired && !submitResult && (
+          <div role="status" className="flex flex-col gap-3 rounded-option bg-hot-soft p-4">
+            <p className="font-semibold text-hot">{t('expired')}</p>
+            <div>{requestDrop}</div>
+            {requestError}
+          </div>
+        )}
+
+        {!revealed ? (
+          !isExpired && (
+            <div className={cx(body, 'py-6 sm:!min-h-[240px]')}>
+              <H2 className="text-2xl sm:text-[28px]">{t('newQuestionWaiting')}</H2>
+              <p className="max-w-[52ch] text-mute">{t('revealNote')}</p>
+              <div>
+                <Button icon={Eye} onClick={handleRevealQuestion} disabled={revealQuestionLoading}>
+                  {revealQuestionLoading ? t('revealLoading') : t('revealQuestion')}
+                </Button>
+              </div>
+            </div>
+          )
         ) : (
           <>
-            {/* Question text */}
-            <div className="text-base font-semibold text-text leading-snug">
+            <div role="heading" aria-level={2} className="font-display text-[22px] font-semibold leading-tight sm:text-[26px]">
               <MarkdownContent>{drop.questionText}</MarkdownContent>
             </div>
 
-            {/* Hint / Reveal Answer row */}
-            {!submitResult && !isAnswerKnown && (
-              <div className="flex gap-2">
-                {hintText ? (
-                  <div className="flex-1 rounded-lg border border-brand-500/30 bg-brand-500/10 px-3 py-2">
-                    <p className="text-[11px] font-bold text-brand-400 mb-0.5 flex items-center gap-1">
-                      <Lightbulb className="w-3.5 h-3.5" /> {t('hintUsed', { pts: hintCostDeducted ?? 0 })}
-                    </p>
-                    <div className="text-xs text-brand-200">
-                      <MarkdownContent>{hintText}</MarkdownContent>
-                    </div>
-                  </div>
-                ) : (
-                  <button onClick={handleHint} disabled={hintLoading || isExpired || drop.usedHint} className="flex-1 rounded-lg border border-brand-500/30 bg-brand-500/10 hover:bg-brand-500/20 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-2 text-xs font-semibold text-brand-400 transition-colors">
-                    {drop.usedHint ? t('hintUsed') : hintLoading ? t('hintLoading') : t('hintCost', { pts: drop.hintCost })}
-                  </button>
-                )}
-                <button onClick={handleReveal} disabled={revealLoading || isExpired || drop.revealedAnswer || isAnswerKnown} className="flex-1 rounded-lg border border-brand-500/30 bg-brand-500/10 hover:bg-brand-500/20 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-2 text-xs font-semibold text-brand-400 transition-colors">
-                  {drop.revealedAnswer || isAnswerKnown ? t('answerRevealedBtn') : revealLoading ? t('revealLoading') : t('showAnswer')}
-                </button>
-              </div>
-            )}
-
-            {isAnswerKnown && !submitResult && <div className="rounded-lg border border-error/30 bg-error/10 px-3 py-2 text-xs text-error text-center">{t('answerRevealedNotice')}</div>}
-
-            {/* Answer options */}
-            <div className="space-y-2">
+            <div className="grid gap-2.5 sm:grid-cols-2">
               {drop.options.map((opt, index) => {
-                const option = opt.text;
-                let cls = 'w-full text-left rounded-xl border px-4 py-3 text-sm font-medium transition-colors ';
-                if (submitResult) {
-                  if (index === revealedCorrectIndex) cls += 'border-success/50 bg-success/20 text-success';
-                  else if (index === selectedOption && !submitResult.isCorrect) cls += 'border-error/50 bg-error/20 text-error';
-                  else cls += 'border-border dark:border-white/5 bg-bg-secondary/70 dark:bg-white/5 backdrop-blur-md shadow-sm dark:shadow-none text-text-muted cursor-default';
-                } else if (isAnswerKnown) {
-                  cls += index === revealedCorrectIndex ? 'border-success/50 bg-success/20 text-success cursor-default' : 'border-border dark:border-white/5 bg-bg-secondary/70 dark:bg-white/5 backdrop-blur-md shadow-sm dark:shadow-none text-text-muted cursor-default';
-                } else if (isExpired || submitting) {
-                  cls += 'border-border dark:border-white/5 bg-bg-secondary/70 dark:bg-white/5 backdrop-blur-md shadow-sm dark:shadow-none text-text-muted cursor-default';
-                } else if (index === selectedOption) {
-                  cls += 'border-brand-500/60 bg-brand-500/20 text-brand-200';
-                } else {
-                  cls += 'border-border dark:border-white/10 bg-bg-secondary/70 dark:bg-white/5 backdrop-blur-md shadow-sm dark:shadow-none hover:bg-brand-500/20 hover:border-brand-500/40 text-text cursor-pointer';
-                }
-
-                const isCorrectOpt = (submitResult || isAnswerKnown) && index === revealedCorrectIndex;
-                const isWrongOpt = submitResult && index === selectedOption && !submitResult.isCorrect;
+                const state = optionState(index);
                 return (
-                  <button key={opt.id} className={cls} aria-pressed={!submitResult && !isAnswerKnown ? index === selectedOption : undefined} aria-label={isCorrectOpt ? `${option} — ${t('correctOptionA11y')}` : isWrongOpt ? `${option} — ${t('wrongOptionA11y')}` : undefined} disabled={isExpired || submitting || submitResult !== null || isAnswerKnown} onClick={() => setSelectedOption(index)}>
-                    {/* Icon marker so correct/incorrect isn't conveyed by colour alone. */}
-                    {isCorrectOpt && (
-                      <span aria-hidden="true" className="mr-2 font-black">
-                        ✓
-                      </span>
-                    )}
-                    {isWrongOpt && (
-                      <span aria-hidden="true" className="mr-2 font-black">
-                        ✗
-                      </span>
-                    )}
-                    <MarkdownContent inline>{option}</MarkdownContent>
-                  </button>
+                  <OptionButton key={opt.id} index={index} state={state} correctLabel={t('correctLabel')} wrongLabel={t('yourAnswerLabel')} aria-pressed={submitResult || isAnswerKnown ? undefined : index === selectedOption} disabled={isExpired || submitting || submitResult !== null || isAnswerKnown} onClick={() => setSelectedOption(index)}>
+                    <MarkdownContent inline>{opt.text}</MarkdownContent>
+                  </OptionButton>
                 );
               })}
             </div>
 
-            {/* Submit button */}
-            {!submitResult && !isAnswerKnown && !isExpired && (
-              <button onClick={handleSubmit} disabled={selectedOption === null || submitting} className="w-full rounded-xl bg-brand-600 hover:bg-brand-700 disabled:bg-text-muted disabled:text-text-muted disabled:cursor-not-allowed px-6 py-2.5 text-sm font-semibold text-white transition-colors">
-                {submitting ? t('submitting') : t('submitAnswer')}
-              </button>
+            {hintText && !submitResult && (
+              <div className="flex gap-2.5 rounded-option bg-sunk px-4 py-3 text-[15px]">
+                <Lightbulb className="mt-0.5 h-[18px] w-[18px] shrink-0 text-hot" aria-hidden="true" />
+                <div className="min-w-0">
+                  <MarkdownContent>{hintText}</MarkdownContent>
+                  {hintCostDeducted !== null && <p className="mt-1 text-mute">{t('hintCostNote', { count: hintCostDeducted })}</p>}
+                </div>
+              </div>
             )}
 
-            {submitting && <p className="text-xs text-center text-text-muted animate-pulse">{t('submitting')}</p>}
+            {!submitResult && !isExpired && !isAnswerKnown && (
+              <div className="flex flex-wrap gap-2.5">
+                <Button className="!px-[22px]" onClick={() => handleSubmit()} disabled={selectedOption === null || submitting}>
+                  {submitting ? t('submitting') : t('submitAnswer')}
+                </Button>
+                {!hintText && (
+                  <Button kind="line" icon={Lightbulb} onClick={handleHint} disabled={hintLoading}>
+                    {hintLoading ? t('hintLoading') : t('hintCost', { pts: drop.hintCost })}
+                  </Button>
+                )}
+                {!drop.revealedAnswer && (
+                  <Button kind="line" icon={Eye} onClick={handleReveal} disabled={revealLoading}>
+                    {revealLoading ? t('revealLoading') : t('showAnswer')}
+                  </Button>
+                )}
+              </div>
+            )}
 
-            {/* Result card */}
+            {/* The API only closes a drop once an answer is submitted, so a revealed one needs this last step. */}
+            {!submitResult && !isExpired && isAnswerKnown && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-[18px]">
+                <p className="text-mute">{t('answerRevealedNotice')}</p>
+                <Button onClick={() => handleSubmit(revealedCorrectIndex)} disabled={submitting}>
+                  {submitting ? t('submitting') : t('closeDrop')}
+                </Button>
+              </div>
+            )}
+
             {submitResult && (
-              <div className="rounded-xl border border-border dark:border-white/10 bg-bg-secondary/50 dark:bg-white/5 backdrop-blur-md shadow-sm dark:shadow-none px-5 py-4 text-center space-y-1">
-                <p className="text-lg font-bold text-text">{submitResult.revealedAnswer ? t('resultRevealed') : submitResult.isCorrect ? t('resultCorrect') : t('resultIncorrect')}</p>
-                <p className={`text-sm font-semibold ${submitResult.pointsAwarded > 0 ? 'text-brand-400' : 'text-text-muted'}`}>{submitResult.pointsAwarded > 0 ? t('pointsAwarded', { pts: submitResult.pointsAwarded }) : t('zeroPoints')}</p>
+              <div aria-live="polite" className="flex flex-col gap-3.5 border-t border-line pt-[18px]">
+                <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
+                  <strong className={cx('font-display text-2xl font-bold', submitResult.isCorrect ? 'text-accent' : 'text-bad')}>{submitResult.revealedAnswer ? t('resultRevealed') : submitResult.isCorrect ? t('resultCorrect') : t('resultIncorrect')}</strong>
+                  <span className="font-semibold">{t('pointsAwarded', { count: submitResult.pointsAwarded })}</span>
+                  <span className="text-mute">{submitResult.newStreak > 0 ? t('streakNow', { count: submitResult.newStreak }) : t('streakReset')}</span>
+                </div>
                 {submitResult.explanation && (
-                  <div className="text-xs text-text-muted italic mt-1">
+                  <div className="max-w-[65ch] text-mute">
                     <MarkdownContent>{submitResult.explanation}</MarkdownContent>
                   </div>
                 )}
-                <p className="text-xs text-text-muted mt-2">{t('streakTotal', { streak: submitResult.newStreak, total: submitResult.newTotalScore.toLocaleString() })}</p>
-                <div className="flex gap-2 mt-3 flex-wrap justify-center">
+                <div className="flex flex-wrap gap-2.5">
                   <ShareCardButton data={{ streak: submitResult.newStreak, totalScore: submitResult.newTotalScore, pointsAwarded: submitResult.pointsAwarded, category: submitResult.category ?? drop.category, isCorrect: submitResult.isCorrect }} />
-                  <button
+                  <Button
+                    kind="line"
                     onClick={() => {
                       resetState();
                       fetchActiveDrop();
                     }}
-                    className="rounded-xl bg-brand-600 hover:bg-brand-500 dark:bg-brand-600/20 dark:hover:bg-brand-600/30 border border-brand-600 dark:border-brand-500/30 px-4 py-1.5 text-xs text-white dark:text-brand-300 font-medium transition-colors"
                   >
                     {t('checkNextDrop')}
-                  </button>
-                  <button onClick={handleOnDemand} disabled={onDemandLoading} className="rounded-xl bg-brand-600 hover:bg-brand-700 dark:bg-brand-600/20 dark:hover:bg-brand-600/30 border border-brand-600 dark:border-brand-500/30 disabled:opacity-50 disabled:cursor-not-allowed px-4 py-1.5 text-xs text-white dark:text-brand-300 font-medium transition-colors">
-                    {onDemandLoading ? t('requesting') : t('requestNextQuestion')}
-                  </button>
+                  </Button>
+                  {requestDrop}
                 </div>
-                {onDemandError && <p className="text-xs text-warning text-center mt-2">{onDemandError}</p>}
+                {requestError}
               </div>
             )}
           </>
         )}
       </div>
-    </div>
+    </StackCard>
   );
 }

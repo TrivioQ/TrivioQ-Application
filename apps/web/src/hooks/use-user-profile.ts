@@ -12,6 +12,9 @@ export interface UserProfile {
   profilePicture: string | null;
   currentStreak: number;
   cumulativeScore: number;
+  questionsAnswered?: number;
+  correctAnswers?: number;
+  referralCode?: string | null;
   subscriptionTier: 'FREE' | 'PREMIUM' | 'PLUS';
   preferences?: {
     theme?: 'light' | 'dark' | 'system';

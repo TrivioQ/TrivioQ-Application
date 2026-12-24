@@ -3,24 +3,57 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useQuery } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { Monitor, Moon, Sun, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { makeAPICallV1 } from '@/lib/api';
 import { useAuth } from '@/context/auth-provider';
 import { useConfirm } from '@/components/confirm-modal';
-import { MultiCategoryCombobox, type CategoryOption } from '@/components/multi-category-combobox';
+import { CategoryPicker } from '@/components/category-picker';
 import { NotificationSettings } from '@/components/notification-settings';
-import { localHHMMToUtc, windowIsoToLocalHHMM } from '@trivioq/shared-types';
+import { Button, Card, Field, H2, cx } from '@/components/ui';
+import { useThemeChoice } from '@/hooks/use-theme-choice';
+import { MIN_CATEGORIES, localHHMMToUtc, windowIsoToLocalHHMM } from '@trivioq/shared-types';
 
-interface CategoriesResponse {
-  categories: CategoryOption[];
+function Section({ id, title, desc, children }: { id: string; title: string; desc?: string; children: React.ReactNode }) {
+  return (
+    <Card className="flex scroll-mt-6 flex-col gap-[18px]">
+      <div className="flex flex-col gap-1">
+        <H2 id={id} className="scroll-mt-10 text-[21px]">
+          {title}
+        </H2>
+        {desc && <p className="text-[15px] text-mute">{desc}</p>}
+      </div>
+      {children}
+    </Card>
+  );
+}
+
+function AppearancePicker() {
+  const t = useTranslations('theme');
+  const { theme, choose } = useThemeChoice();
+  const options = [
+    { value: 'light', icon: Sun },
+    { value: 'dark', icon: Moon },
+    { value: 'system', icon: Monitor },
+  ] as const;
+  return (
+    <div role="group" aria-label={t('label')} className="grid grid-cols-3 gap-3">
+      {options.map(({ value, icon: Icon }) => (
+        <button key={value} type="button" aria-pressed={theme === value} onClick={() => choose(value)} className={cx('flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-option border-2 text-[15px] font-semibold transition-colors', theme === value ? 'border-action bg-accent-soft' : 'border-line hover:border-control')}>
+          <Icon className="h-[22px] w-[22px]" aria-hidden="true" />
+          {t(value)}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function SettingsForm({ initialUser }: { initialUser: any }) {
   const router = useRouter();
   const { user } = useAuth();
   const t = useTranslations('settings');
-  const tSteps = useTranslations('getStarted');
+  const queryClient = useQueryClient();
   const [isPending, setIsPending] = useState(false);
   const [categoriesPending, setCategoriesPending] = useState(false);
   const confirm = useConfirm();
@@ -42,12 +75,6 @@ export function SettingsForm({ initialUser }: { initialUser: any }) {
   }, [initialUser]);
 
   const [selectedCategories, setSelectedCategories] = useState<string[]>(savedCategoryNames);
-
-  const { data: categoriesData } = useQuery({
-    queryKey: ['categories'],
-    queryFn: () => makeAPICallV1<CategoriesResponse>('categories/list'),
-    staleTime: 60_000 * 60,
-  });
 
   // Password change state
   const [oldPassword, setOldPassword] = useState('');
@@ -85,6 +112,8 @@ export function SettingsForm({ initialUser }: { initialUser: any }) {
         },
       });
       toast.success(t('preferencesSaved'));
+      queryClient.invalidateQueries({ queryKey: ['userProfile'] });
+      queryClient.invalidateQueries({ queryKey: ['today'] });
       router.refresh();
     } catch (err: any) {
       toast.error(err.message || t('preferencesFailed'));
@@ -94,8 +123,8 @@ export function SettingsForm({ initialUser }: { initialUser: any }) {
   };
 
   const handleSaveCategories = async () => {
-    if (selectedCategories.length < 30) {
-      toast.error(tSteps('step1MinError'));
+    if (selectedCategories.length < MIN_CATEGORIES) {
+      toast.error(t('minCategories', { count: MIN_CATEGORIES }));
       return;
     }
     setCategoriesPending(true);
@@ -169,124 +198,95 @@ export function SettingsForm({ initialUser }: { initialUser: any }) {
     }
   };
 
+  const sections = [
+    { id: 'profile', label: t('displayNameTitle') },
+    { id: 'appearance', label: t('appearanceTitle') },
+    { id: 'active-time', label: t('activeTimeTitle') },
+    { id: 'notifications', label: t('notifications.title') },
+    { id: 'categories', label: t('categoriesTitle') },
+    ...(isEmailUser ? [{ id: 'password', label: t('changePasswordTitle') }] : []),
+    { id: 'delete-account', label: t('dangerZoneTitle') },
+  ];
+  const pair = 'grid gap-4 sm:grid-cols-2';
+
   return (
-    <div className="space-y-10 sm:space-y-12">
-      {/* ── Display Name (Identity) ── */}
-      <section className="bg-bg-secondary/70 dark:bg-overlay/50 backdrop-blur-2xl shadow-2xl shadow-brand-500/15 dark:shadow-none rounded-2xl border border-brand-100 dark:border-white/5 p-4 sm:p-6 space-y-6">
-        <div>
-          <h3 className="text-lg font-bold text-text">{t('displayNameTitle')}</h3>
-          <p className="text-sm text-text-muted">{t('displayNameDesc')}</p>
-        </div>
+    <div className="grid items-start gap-6 lg:grid-cols-[170px_minmax(0,1fr)] lg:gap-8">
+      <nav aria-label={t('sectionsLabel')} className="hidden flex-col gap-0.5 lg:sticky lg:top-9 lg:flex">
+        {sections.map((s) => (
+          <a key={s.id} href={`#${s.id}`} className="flex min-h-11 items-center rounded-control px-3 text-[15px] font-medium hover:bg-sunk">
+            {s.label}
+          </a>
+        ))}
+      </nav>
 
-        <div className="space-y-2">
-          <label className="text-xs font-bold uppercase tracking-wider text-text-muted">{t('displayNameLabel')}</label>
-          <input type="text" value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="w-full bg-bg-secondary dark:bg-bg-secondary-dark border border-border dark:border-white/10 rounded-xl px-4 py-3 text-text focus:outline-none focus:ring-2 focus:ring-brand-500" placeholder={t('displayNamePlaceholder')} />
-        </div>
-
-        {initialUser.dateOfBirth && (
-          <div className="space-y-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-text-muted">{t('dateOfBirthLabel')}</label>
-            <div className="w-full bg-bg dark:bg-overlay/60 border border-border dark:border-white/5 rounded-xl px-4 py-3 text-text-muted text-sm select-none cursor-not-allowed">{initialUser.dateOfBirth}</div>
-            <p className="text-xs text-text-muted">{t('dateOfBirthReadOnly')}</p>
-          </div>
-        )}
-
-        <button onClick={handleUpdatePreferences} disabled={isPending} className="bg-brand-600 hover:bg-brand-500 text-white px-6 py-2.5 rounded-xl text-sm font-bold transition-all disabled:opacity-50">
-          {isPending ? t('saving') : t('updateName')}
-        </button>
-      </section>
-
-      {/* ── Active Time (Most Used) ── */}
-      <section className="bg-bg-secondary/70 dark:bg-overlay/50 backdrop-blur-2xl shadow-2xl shadow-brand-500/15 dark:shadow-none rounded-2xl border border-brand-100 dark:border-white/5 p-4 sm:p-6 space-y-6">
-        <div>
-          <h3 className="text-lg font-bold text-text">{t('activeTimeTitle')}</h3>
-          <p className="text-sm text-text-muted">{t('activeTimeDesc')}</p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-text-muted">{t('startTimeLabel')}</label>
-            <input type="time" aria-label={t('startTimeLabel')} value={activeStart} onChange={(e) => setActiveStart(e.target.value)} className="w-full bg-bg-secondary dark:bg-bg-secondary-dark border border-border dark:border-white/10 rounded-xl px-4 py-3 text-text focus:outline-none focus:ring-2 focus:ring-brand-500" />
-          </div>
-          <div className="space-y-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-text-muted">{t('endTimeLabel')}</label>
-            <input type="time" aria-label={t('endTimeLabel')} value={activeEnd} onChange={(e) => setActiveEnd(e.target.value)} className="w-full bg-bg-secondary dark:bg-bg-secondary-dark border border-border dark:border-white/10 rounded-xl px-4 py-3 text-text focus:outline-none focus:ring-2 focus:ring-brand-500" />
-          </div>
-        </div>
-
-        <p className="text-xs text-text-muted">{t('timeZoneHint', { tz: timeZone })}</p>
-
-        <button onClick={handleUpdatePreferences} disabled={isPending} className="bg-brand-600 hover:bg-brand-500 text-white px-6 py-2.5 rounded-xl text-sm font-bold transition-all disabled:opacity-50">
-          {isPending ? t('saving') : t('saveTimeSettings')}
-        </button>
-      </section>
-
-      {/* ── Notifications ── */}
-      <NotificationSettings />
-
-      {/* ── Difficulty Preferences ── TEMPORARILY HIDDEN: fixed defaults used for all users (Easy:20%, Medium:70%, Hard:10%) */}
-
-      {/* ── Categories ── */}
-      <section className="bg-bg-secondary/70 dark:bg-overlay/50 backdrop-blur-2xl shadow-2xl shadow-brand-500/15 dark:shadow-none rounded-2xl border border-brand-100 dark:border-white/5 p-4 sm:p-6 space-y-6">
-        <div>
-          <h3 className="text-lg font-bold text-text">{t('categoriesTitle')}</h3>
-          <p className="text-sm text-text-muted">{t('categoriesDesc')}</p>
-        </div>
-        {categoriesData?.categories ? (
-          <>
-            <MultiCategoryCombobox options={categoriesData.categories} selectedNames={selectedCategories} onChange={setSelectedCategories} />
-            <div className="flex items-center justify-between">
-              <span className={`text-xs font-bold uppercase tracking-wider ${selectedCategories.length >= 30 ? 'text-success' : 'text-warning'}`}>{t('selectedLabel', { count: selectedCategories.length })}</span>
-              {selectedCategories.length < 30 && <span className="text-xs text-text-muted">{t('minLabel')}</span>}
+      <div className="flex min-w-0 flex-col gap-5">
+        <Section id="profile" title={t('displayNameTitle')} desc={t('displayNameDesc')}>
+          <form onSubmit={handleUpdatePreferences} className="flex flex-col items-start gap-[18px]">
+            <div className={cx(pair, 'w-full')}>
+              <Field id="display-name" label={t('displayNameLabel')} autoComplete="name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+              {initialUser.dateOfBirth && <Field id="date-of-birth" label={t('dateOfBirthLabel')} readOnly value={initialUser.dateOfBirth} help={t('dateOfBirthReadOnly')} />}
             </div>
-            <button onClick={handleSaveCategories} disabled={categoriesPending || selectedCategories.length < 30} className="bg-brand-600 hover:bg-brand-500 text-white px-6 py-2.5 rounded-xl text-sm font-bold transition-all disabled:opacity-50">
-              {categoriesPending ? t('saving') : t('saveCategories')}
-            </button>
-          </>
-        ) : (
-          <p className="text-text-muted text-sm">Loading categories…</p>
-        )}
-      </section>
-
-      {/* ── Security / Change Password (if email) ── */}
-      {isEmailUser && (
-        <section className="bg-bg-secondary/70 dark:bg-overlay/50 backdrop-blur-2xl shadow-2xl shadow-brand-500/15 dark:shadow-none rounded-2xl border border-brand-100 dark:border-white/5 p-4 sm:p-6 space-y-6">
-          <div>
-            <h3 className="text-lg font-bold text-text">{t('changePasswordTitle')}</h3>
-            <p className="text-sm text-text-muted">{t('changePasswordDesc')}</p>
-          </div>
-
-          <form onSubmit={handleChangePassword} className="space-y-4 max-w-sm">
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-text-muted">{t('currentPasswordLabel')}</label>
-              <input type="password" required value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} className="w-full bg-bg-secondary dark:bg-bg-secondary-dark border border-border dark:border-white/10 rounded-xl px-4 py-2 text-text focus:outline-none focus:ring-2 focus:ring-brand-500" />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-text-muted">{t('newPasswordLabel')}</label>
-              <input type="password" required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="w-full bg-bg-secondary dark:bg-bg-secondary-dark border border-border dark:border-white/10 rounded-xl px-4 py-2 text-text focus:outline-none focus:ring-2 focus:ring-brand-500" />
-            </div>
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-text-muted">{t('confirmPasswordLabel')}</label>
-              <input type="password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="w-full bg-bg-secondary dark:bg-bg-secondary-dark border border-border dark:border-white/10 rounded-xl px-4 py-2 text-text focus:outline-none focus:ring-2 focus:ring-brand-500" />
-            </div>
-            <button type="submit" disabled={isPending} className="bg-text-muted/20 hover:bg-text-muted/30 dark:bg-overlay dark:hover:bg-text-muted/20 text-text px-6 py-2.5 rounded-xl text-sm font-bold transition-all disabled:opacity-50">
-              {t('updatePassword')}
-            </button>
+            <Button type="submit" disabled={isPending}>
+              {isPending ? t('saving') : t('updateName')}
+            </Button>
           </form>
-        </section>
-      )}
+        </Section>
 
-      {/* ── Danger Zone ── */}
-      <section className="bg-error/5 rounded-2xl border border-error/10 p-4 sm:p-6 space-y-6">
-        <div>
-          <h3 className="text-lg font-bold text-error">{t('dangerZoneTitle')}</h3>
-          <p className="text-sm text-error/70">{t('dangerZoneDesc')}</p>
-        </div>
+        <Section id="appearance" title={t('appearanceTitle')}>
+          <AppearancePicker />
+        </Section>
 
-        <button onClick={handleDeleteAccount} disabled={isPending} className="bg-error/10 hover:bg-error/20 text-error border border-error/20 px-6 py-2.5 rounded-xl text-sm font-bold transition-all">
-          {t('deleteAccount')}
-        </button>
-      </section>
+        <Section id="active-time" title={t('activeTimeTitle')} desc={t('activeTimeDesc')}>
+          <form onSubmit={handleUpdatePreferences} className="flex flex-col items-start gap-[18px]">
+            <div className={cx(pair, 'w-full')}>
+              <Field id="active-start" label={t('startTimeLabel')} type="time" required value={activeStart} onChange={(e) => setActiveStart(e.target.value)} />
+              <Field id="active-end" label={t('endTimeLabel')} type="time" required value={activeEnd} onChange={(e) => setActiveEnd(e.target.value)} />
+            </div>
+            <p className="text-sm text-mute" suppressHydrationWarning>
+              {t('timeZoneHint', { tz: timeZone })}
+            </p>
+            <Button type="submit" disabled={isPending}>
+              {isPending ? t('saving') : t('saveTimeSettings')}
+            </Button>
+          </form>
+        </Section>
+
+        <Section id="notifications" title={t('notifications.title')} desc={t('notifications.desc')}>
+          <NotificationSettings />
+        </Section>
+
+        {/* Difficulty preferences are temporarily hidden: fixed defaults used for all users (Easy:20%, Medium:70%, Hard:10%) */}
+
+        <Section id="categories" title={t('categoriesTitle')} desc={t('categoriesDesc', { count: MIN_CATEGORIES })}>
+          <CategoryPicker selected={selectedCategories} onChange={setSelectedCategories} preview={14} />
+          <Button className="self-start" onClick={handleSaveCategories} disabled={categoriesPending || selectedCategories.length < MIN_CATEGORIES}>
+            {categoriesPending ? t('saving') : t('saveCategories')}
+          </Button>
+        </Section>
+
+        {isEmailUser && (
+          <Section id="password" title={t('changePasswordTitle')}>
+            <form onSubmit={handleChangePassword} className="flex flex-col items-start gap-4">
+              <div className={cx(pair, 'w-full')}>
+                <Field id="current-password" label={t('currentPasswordLabel')} type="password" autoComplete="current-password" required value={oldPassword} onChange={(e) => setOldPassword(e.target.value)} />
+              </div>
+              <div className={cx(pair, 'w-full')}>
+                <Field id="new-password" label={t('newPasswordLabel')} type="password" autoComplete="new-password" required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+                <Field id="confirm-password" label={t('confirmPasswordLabel')} type="password" autoComplete="new-password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+              </div>
+              <Button type="submit" disabled={isPending}>
+                {t('updatePassword')}
+              </Button>
+            </form>
+          </Section>
+        )}
+
+        <Section id="delete-account" title={t('dangerZoneTitle')} desc={t('dangerZoneDesc')}>
+          <Button kind="bad" icon={Trash2} className="self-start" onClick={handleDeleteAccount} disabled={isPending}>
+            {t('deleteAccount')}
+          </Button>
+        </Section>
+      </div>
     </div>
   );
 }
