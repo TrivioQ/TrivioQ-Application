@@ -30,6 +30,10 @@ export function createProxyHandler(
       if (request.headers.has('content-type'))
         headers.set('content-type', request.headers.get('content-type')!);
 
+      // Internal hop: ask the API not to compress. Otherwise undici gzips-then-
+      // decompresses the body while leaving `content-encoding: gzip` on the headers.
+      headers.set('accept-encoding', 'identity');
+
       if (request.headers.has('authorization')) {
         headers.set('authorization', request.headers.get('authorization')!);
       } else {
@@ -82,10 +86,17 @@ export function createProxyHandler(
       }
 
       // All other responses (JSON, binary downloads, etc.)
+      // fetch() already decoded the body, so drop headers describing the
+      // original wire encoding/framing; they would no longer match.
+      const responseHeaders = new Headers(response.headers);
+      responseHeaders.delete('content-encoding');
+      responseHeaders.delete('content-length');
+      responseHeaders.delete('transfer-encoding');
+
       return new NextResponse(response.body, {
         status: response.status,
         statusText: response.statusText,
-        headers: response.headers,
+        headers: responseHeaders,
       });
     } catch (error) {
       console.error(`Error proxying ${errorLabel} request:`, error);
