@@ -1,23 +1,16 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Modal, FlatList } from 'react-native';
+import { FlatList, Modal, Pressable, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../context/ThemeContext';
-import { ThemeColors } from '../theme/colors';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import { fonts } from '../theme/fonts';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import apiClient from '../api/client';
 import { sendOrQueue } from '../lib/outbox';
-import { notificationTypeIcons, openNotificationTarget } from '../lib/notification-routing';
-
-interface UserNotification {
-  id: string;
-  type: string;
-  title: string;
-  body: string;
-  data?: Record<string, any> | null;
-  isRead: boolean;
-  createdAt: string;
-}
+import { openNotificationTarget } from '../lib/notification-routing';
+import { Bell, X } from './icons';
+import { NotificationRow, type UserNotification } from './notification-row';
+import { Card, EmptyState, IconButton, Text, TextLink } from './ui';
 
 interface NotificationBellProps {
   navigation?: any;
@@ -25,10 +18,10 @@ interface NotificationBellProps {
 
 export function NotificationBell({ navigation }: NotificationBellProps) {
   const { colors } = useTheme();
-  const styles = React.useMemo(() => createStyles(colors), [colors]);
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const [isVisible, setIsVisible] = useState(false);
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
 
   const { data: notifications } = useQuery<UserNotification[]>({
     queryKey: ['notifications-preview'],
@@ -77,190 +70,38 @@ export function NotificationBell({ navigation }: NotificationBellProps) {
     navigation?.navigate('Notifications');
   };
 
+  const count = notifications?.length ?? 0;
+
   return (
     <>
-      <TouchableOpacity accessibilityRole="button" accessibilityLabel={unreadCount > 0 ? t('notifications.bellUnread', { count: unreadCount }) : t('notifications.title')} style={styles.bellContainer} onPress={() => setIsVisible(true)}>
-        <Ionicons name="notifications-outline" size={24} color={colors.textPrimary} />
+      <Pressable accessibilityRole="button" accessibilityLabel={unreadCount > 0 ? t('notifications.bellUnread', { count: unreadCount }) : t('notifications.title')} onPress={() => setIsVisible(true)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+        <Bell size={23} color={colors.ink} />
         {unreadCount > 0 && (
-          <View style={[styles.badge, { backgroundColor: colors.error }]}>
-            <Text style={styles.badgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
+          <View style={{ position: 'absolute', top: 3, right: 2, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 6, backgroundColor: colors.bad, alignItems: 'center', justifyContent: 'center' }}>
+            <Text allowFontScaling={false} style={{ fontFamily: fonts.bold, fontSize: 11, lineHeight: 14, color: colors.surface }}>
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </Text>
           </View>
         )}
-      </TouchableOpacity>
+      </Pressable>
 
       <Modal visible={isVisible} transparent animationType="fade" onRequestClose={() => setIsVisible(false)}>
-        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setIsVisible(false)}>
-          <TouchableOpacity style={[styles.dropdown, { backgroundColor: colors.bgPrimary, borderColor: colors.borderColor }]} activeOpacity={1} onPress={(e) => e.stopPropagation()}>
-            {/* Header */}
-            <View style={styles.header}>
-              <Text style={[styles.title, { color: colors.textPrimary }]}>{t('notifications.title')}</Text>
-              <TouchableOpacity accessibilityRole="button" onPress={() => markAllAsReadMutation.mutate()}>
-                <Text style={[styles.markAllRead, { color: colors.brand }]}>{t('notifications.markAllRead')}</Text>
-              </TouchableOpacity>
+        <Pressable accessibilityLabel={t('common.close')} onPress={() => setIsVisible(false)} style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.scrim }} />
+        <View pointerEvents="box-none" style={{ flex: 1, alignItems: 'center', paddingTop: insets.top + 52, paddingBottom: insets.bottom + 24, paddingHorizontal: 16 }}>
+          <Card accessibilityViewIsModal style={{ width: '100%', maxWidth: 480, padding: 0, gap: 0, overflow: 'hidden', flexShrink: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.line }}>
+              <Text variant="h3" header>
+                {t('notifications.title')}
+              </Text>
+              {unreadCount > 0 ? <TextLink chevron={false} label={t('notifications.markAllRead')} onPress={() => markAllAsReadMutation.mutate()} /> : <IconButton icon={X} label={t('common.close')} onPress={() => setIsVisible(false)} style={{ marginRight: -10 }} />}
             </View>
-
-            {/* Notifications list */}
-            {!notifications || notifications.length === 0 ? (
-              <View style={styles.empty}>
-                <Ionicons name="notifications-outline" size={48} color={colors.textSecondary} />
-                <Text style={[styles.emptyText, { color: colors.textSecondary }]}>{t('notifications.noNotificationsSub')}</Text>
-              </View>
-            ) : (
-              <FlatList
-                data={notifications}
-                keyExtractor={(item) => item.id}
-                renderItem={({ item }) => (
-                  <TouchableOpacity style={[styles.notificationItem, !item.isRead && { backgroundColor: colors.brandFaint }]} accessibilityRole="button" accessibilityLabel={`${item.title}. ${item.body}`} onPress={() => handleNotificationPress(item)}>
-                    <Text style={styles.typeIcon}>{notificationTypeIcons[item.type] || '🔔'}</Text>
-                    <View style={styles.content}>
-                      <View style={styles.titleRow}>
-                        <Text style={[styles.notificationTitle, { color: colors.textPrimary }, !item.isRead && styles.unreadTitle]} numberOfLines={1}>
-                          {item.title}
-                        </Text>
-                        {!item.isRead && <View style={[styles.unreadDot, { backgroundColor: colors.brand }]} />}
-                      </View>
-                      <Text style={[styles.notificationBody, { color: colors.textSecondary }]} numberOfLines={2}>
-                        {item.body}
-                      </Text>
-                      <Text style={[styles.timestamp, { color: colors.textSecondary }]}>
-                        {new Date(item.createdAt).toLocaleDateString(i18n.language, {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                )}
-                style={styles.list}
-              />
-            )}
-
-            {/* Footer */}
-            <TouchableOpacity accessibilityRole="button" style={[styles.footer, { backgroundColor: colors.bgSecondary }]} onPress={handleViewAll}>
-              <Text style={[styles.footerText, { color: colors.brand }]}>{t('notifications.viewAll')}</Text>
-            </TouchableOpacity>
-          </TouchableOpacity>
-        </TouchableOpacity>
+            {count === 0 ? <EmptyState icon={Bell} title={t('notifications.noNotifications')} body={t('notifications.noNotificationsSub')} /> : <FlatList data={notifications} keyExtractor={(item) => item.id} style={{ flexGrow: 0 }} renderItem={({ item, index }) => <NotificationRow first={index === 0} item={item} onPress={() => handleNotificationPress(item)} />} />}
+            <View style={{ borderTopWidth: 1, borderTopColor: colors.line, alignItems: 'center' }}>
+              <TextLink label={t('notifications.viewAll')} onPress={handleViewAll} />
+            </View>
+          </Card>
+        </View>
       </Modal>
     </>
   );
 }
-
-const createStyles = (colors: ThemeColors) =>
-  StyleSheet.create({
-    bellContainer: {
-      position: 'relative',
-      padding: 8,
-    },
-    badge: {
-      position: 'absolute',
-      top: 4,
-      right: 4,
-      minWidth: 18,
-      height: 18,
-      borderRadius: 9,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: 4,
-    },
-    badgeText: {
-      color: colors.onAccent,
-      fontSize: 11,
-      fontWeight: '700',
-    },
-    modalOverlay: {
-      flex: 1,
-      backgroundColor: colors.scrim,
-      justifyContent: 'flex-start',
-      paddingTop: 60,
-    },
-    dropdown: {
-      marginHorizontal: 16,
-      borderRadius: 16,
-      borderWidth: 1,
-      overflow: 'hidden',
-      maxHeight: 400,
-    },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 16,
-      paddingVertical: 12,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.borderColor,
-    },
-    title: {
-      fontSize: 16,
-      fontWeight: '700',
-    },
-    markAllRead: {
-      fontSize: 13,
-      fontWeight: '600',
-    },
-    empty: {
-      alignItems: 'center',
-      paddingVertical: 40,
-    },
-    emptyText: {
-      fontSize: 14,
-      marginTop: 12,
-    },
-    list: {
-      maxHeight: 300,
-    },
-    notificationItem: {
-      flexDirection: 'row',
-      gap: 12,
-      paddingHorizontal: 16,
-      paddingVertical: 12,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.borderColor,
-    },
-    typeIcon: {
-      fontSize: 20,
-    },
-    content: {
-      flex: 1,
-    },
-    titleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    notificationTitle: {
-      fontSize: 14,
-      fontWeight: '600',
-      flex: 1,
-    },
-    unreadTitle: {
-      fontWeight: '700',
-    },
-    unreadDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-    },
-    notificationBody: {
-      fontSize: 13,
-      marginTop: 2,
-      lineHeight: 18,
-    },
-    timestamp: {
-      fontSize: 11,
-      marginTop: 4,
-    },
-    footer: {
-      paddingHorizontal: 16,
-      paddingVertical: 12,
-      borderTopWidth: 1,
-      borderTopColor: colors.borderColor,
-    },
-    footerText: {
-      fontSize: 14,
-      fontWeight: '600',
-      textAlign: 'center',
-    },
-  });

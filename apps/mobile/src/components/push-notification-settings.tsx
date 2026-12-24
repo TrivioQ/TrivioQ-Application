@@ -1,15 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
+import { Alert, Linking, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { useTheme } from '../context/ThemeContext';
-import { ThemeColors } from '../theme/colors';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { subscribeToPushNotifications, unsubscribeFromPushNotifications, getNotificationPermissionStatus } from '../lib/push-notification-service';
+import { Bell, BellOff, CircleAlert } from './icons';
+import { Button, IconTile, Notice, Text, TextLink } from './ui';
 
 export function PushNotificationSettings() {
   const { t } = useTranslation();
-  const { colors } = useTheme();
-  const styles = React.useMemo(() => createStyles(colors), [colors]);
 
   const [isSubscribed, setIsSubscribed] = useState(false);
   const [isSupported, setIsSupported] = useState(true);
@@ -53,121 +50,36 @@ export function PushNotificationSettings() {
 
   if (!isSupported) {
     return (
-      <View style={[styles.container, styles.notSupported]}>
-        <Ionicons name="notifications-off-outline" size={24} color={colors.textSecondary} />
-        <Text style={[styles.text, styles.notSupportedText]}>{t('notifications.notSupported')}</Text>
-      </View>
+      <Notice icon={BellOff}>
+        <Text variant="small" tone="mute">
+          {t('notifications.notSupported')}
+        </Text>
+      </Notice>
     );
   }
 
-  if (loading) {
-    return (
-      <View style={styles.container}>
-        <ActivityIndicator size="small" color={colors.brand} />
-        <Text style={[styles.text, { color: colors.textSecondary }]}>{t('notifications.loading')}</Text>
-      </View>
-    );
-  }
+  const denied = permissionStatus === 'denied';
 
   return (
-    <View style={[styles.container, isSubscribed && styles.subscribedContainer]}>
-      <View style={styles.iconContainer}>
-        <Ionicons name={isSubscribed ? 'notifications' : 'notifications-outline'} size={24} color={isSubscribed ? colors.brand : colors.textSecondary} />
-      </View>
-      <View style={styles.content}>
-        <Text style={[styles.title, { color: colors.textPrimary }]}>{isSubscribed ? t('notifications.pushEnabled') : t('notifications.enablePush')}</Text>
-        <Text style={[styles.subtitle, { color: colors.textSecondary }]}>{isSubscribed ? t('notifications.pushEnabledDesc') : t('notifications.pushEnableDesc')}</Text>
-      </View>
-      <TouchableOpacity accessibilityRole="button" style={[styles.button, isSubscribed ? styles.buttonSecondary : styles.buttonPrimary]} onPress={isSubscribed ? handleUnsubscribe : handleSubscribe} disabled={loading || permissionStatus === 'denied'}>
-        {loading ? <ActivityIndicator size="small" color={isSubscribed ? colors.brand : colors.onAccent} /> : <Text style={[styles.buttonText, isSubscribed ? { color: colors.brand } : { color: colors.onAccent }]}>{isSubscribed ? t('common.disable') : t('common.enable')}</Text>}
-      </TouchableOpacity>
-
-      {permissionStatus === 'denied' && (
-        <View style={styles.deniedBanner}>
-          <Ionicons name="alert-circle" size={16} color={colors.error} />
-          <Text style={[styles.deniedText, { color: colors.error }]}>{t('notifications.permissionDenied')}</Text>
+    <View style={{ gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13 }}>
+        <IconTile icon={isSubscribed ? Bell : BellOff} tone={isSubscribed ? 'accent' : 'plain'} />
+        <View style={{ flex: 1 }}>
+          <Text variant="strong">{t('notifications.pushTitle')}</Text>
+          <Text variant="small" tone="mute">
+            {isSubscribed ? t('notifications.pushEnabledDesc') : t('notifications.pushEnableDesc')}
+          </Text>
         </View>
+        {!denied && <Button small kind={isSubscribed ? 'line' : 'main'} label={isSubscribed ? t('common.disable') : t('common.enable')} onPress={isSubscribed ? handleUnsubscribe : handleSubscribe} busy={loading} />}
+      </View>
+      {denied && (
+        <Notice icon={CircleAlert} tone="hot">
+          <Text variant="small" tone="hot">
+            {t('notifications.permissionDenied')}
+          </Text>
+          <TextLink label={t('notifications.openSettings')} onPress={() => Linking.openSettings()} />
+        </Notice>
       )}
     </View>
   );
 }
-
-const createStyles = (colors: ThemeColors) =>
-  StyleSheet.create({
-    container: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: colors.bgSecondary,
-      borderRadius: 12,
-      padding: 14,
-      borderWidth: 1,
-      borderColor: colors.borderColor,
-    },
-    subscribedContainer: {
-      backgroundColor: colors.brandFaint,
-      borderColor: colors.brand,
-    },
-    notSupported: {
-      opacity: 0.7,
-    },
-    notSupportedText: {
-      marginLeft: 8,
-      fontSize: 13,
-    },
-    iconContainer: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-      backgroundColor: colors.bgPrimary,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginRight: 12,
-    },
-    content: {
-      flex: 1,
-    },
-    title: {
-      fontSize: 14,
-      fontWeight: '600',
-    },
-    subtitle: {
-      fontSize: 12,
-      marginTop: 2,
-    },
-    button: {
-      paddingHorizontal: 16,
-      paddingVertical: 8,
-      borderRadius: 20,
-      minWidth: 80,
-      alignItems: 'center',
-    },
-    buttonPrimary: {
-      backgroundColor: colors.brand,
-    },
-    buttonSecondary: {
-      backgroundColor: colors.bgPrimary,
-      borderWidth: 1,
-      borderColor: colors.brand,
-    },
-    buttonText: {
-      fontSize: 13,
-      fontWeight: '600',
-    },
-    deniedBanner: {
-      position: 'absolute',
-      bottom: -30,
-      left: 0,
-      right: 0,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 6,
-    },
-    deniedText: {
-      fontSize: 11,
-    },
-    text: {
-      fontSize: 13,
-      marginLeft: 8,
-    },
-  });

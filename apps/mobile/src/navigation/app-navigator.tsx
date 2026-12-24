@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
-import { Platform } from 'react-native';
-import Ionicons from '@expo/vector-icons/Ionicons';
+import type { ColorValue } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -9,6 +8,8 @@ import { NavigatorScreenParams } from '@react-navigation/native';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/auth-context';
 import { useTheme } from '../context/ThemeContext';
+import { fonts } from '../theme/fonts';
+import { CircleUserRound, History, House, Trophy, Users, type LucideIcon } from '../components/icons';
 
 // Screens
 import LoginScreen from '../screens/login-screen';
@@ -86,14 +87,23 @@ export type RootTabParamList = {
   Profile: NavigatorScreenParams<ProfileStackParamList>;
 };
 
-// ─── Brand colour ─────────────────────────────────────────────────────────────
-// Colors are now sourced dynamically from ThemeContext
+// ─── Shared options ───────────────────────────────────────────────────────────
 
-// ─── Tab icons ───────────────────────────────────────────────────────────────
-
-function TabIcon({ name, color, size }: { name: keyof typeof Ionicons.glyphMap; color: string; size: number }) {
-  return <Ionicons name={name} size={size} color={color} />;
+/** Native stack header: the system bar and back gesture, in the app's colours and type. */
+function useHeaderOptions() {
+  const { colors } = useTheme();
+  return {
+    headerStyle: { backgroundColor: colors.surface },
+    headerTintColor: colors.ink,
+    headerTitleStyle: { fontFamily: fonts.display, fontSize: 18 },
+    headerBackTitleStyle: { fontFamily: fonts.medium },
+    headerBackButtonDisplayMode: 'minimal' as const,
+  };
 }
+
+const tabIcon =
+  (Icon: LucideIcon) =>
+  ({ color, focused }: { focused: boolean; color: ColorValue; size: number }) => <Icon size={23} color={color as string} strokeWidth={focused ? 2.4 : 2} />;
 
 // ─── Home stack (Home + DropActive modal) ─────────────────────────────────────
 
@@ -101,15 +111,9 @@ const HomeStack = createNativeStackNavigator<HomeStackParamList>();
 
 function HomeStackNavigator() {
   const { t } = useTranslation();
-  const { colors } = useTheme();
+  const headerOptions = useHeaderOptions();
   return (
-    <HomeStack.Navigator
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.bgSecondary },
-        headerTintColor: colors.textPrimary,
-        headerTitleStyle: { fontWeight: '800' },
-      }}
-    >
+    <HomeStack.Navigator screenOptions={headerOptions}>
       <HomeStack.Screen name="HomeDashboard" component={HomeDashboard} options={{ title: t('common.brandName') }} />
       <HomeStack.Screen
         name="DropActive"
@@ -117,7 +121,6 @@ function HomeStackNavigator() {
         options={{
           title: t('common.activeDrop'),
           presentation: 'modal',
-          headerStyle: { backgroundColor: colors.bgSecondary },
         }}
       />
       <HomeStack.Screen name="Notifications" component={NotificationsScreen} options={{ title: t('common.notifications') }} />
@@ -131,15 +134,9 @@ const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
 
 function ProfileStackNavigator() {
   const { t } = useTranslation();
-  const { colors } = useTheme();
+  const headerOptions = useHeaderOptions();
   return (
-    <ProfileStack.Navigator
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.bgSecondary },
-        headerTintColor: colors.textPrimary,
-        headerTitleStyle: { fontWeight: '800' },
-      }}
-    >
+    <ProfileStack.Navigator screenOptions={headerOptions}>
       <ProfileStack.Screen name="ProfileHome" component={ProfileScreen} options={{ title: t('common.profile') }} />
       <ProfileStack.Screen name="Subscription" component={SubscriptionScreen} options={{ title: t('common.subscription') }} />
       <ProfileStack.Screen name="Terms" component={TermsScreen} options={{ title: t('profile.terms') }} />
@@ -159,15 +156,9 @@ const HistoryStack = createNativeStackNavigator<HistoryStackParamList>();
 
 function HistoryStackNavigator() {
   const { t } = useTranslation();
-  const { colors } = useTheme();
+  const headerOptions = useHeaderOptions();
   return (
-    <HistoryStack.Navigator
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.bgSecondary },
-        headerTintColor: colors.textPrimary,
-        headerTitleStyle: { fontWeight: '800' },
-      }}
-    >
+    <HistoryStack.Navigator screenOptions={headerOptions}>
       <HistoryStack.Screen name="HistoryHome" component={HistoryScreen} options={{ title: t('history.title') }} />
       <HistoryStack.Screen name="ReviewMistakes" component={ReviewMistakesScreen} options={{ title: t('review.title') }} />
     </HistoryStack.Navigator>
@@ -190,26 +181,16 @@ function MainTabNavigator() {
     refetchInterval: 60_000,
   });
   const incoming = friendships?.incomingRequests.length ?? 0;
-  const badgeStyle = { backgroundColor: colors.error, color: colors.onAccent, fontSize: 10 };
+  const badgeStyle = { backgroundColor: colors.bad, color: colors.surface, fontFamily: fonts.bold, fontSize: 11 };
   return (
     <Tab.Navigator
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.brand,
-        tabBarInactiveTintColor: colors.textSecondary,
-        tabBarStyle: {
-          backgroundColor: colors.bgSecondary,
-          borderTopColor: colors.borderColor,
-          borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 84 : 64,
-          paddingBottom: Platform.OS === 'ios' ? 24 : 8,
-          paddingTop: 8,
-        },
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '600',
-          marginTop: 2,
-        },
+        tabBarActiveTintColor: colors.accent,
+        tabBarInactiveTintColor: colors.mute,
+        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.line, borderTopWidth: 1 },
+        tabBarLabelStyle: { fontFamily: fonts.semibold, fontSize: 11 },
+        tabBarAllowFontScaling: false,
       }}
     >
       <Tab.Screen
@@ -217,7 +198,7 @@ function MainTabNavigator() {
         component={HomeStackNavigator}
         options={{
           tabBarLabel: t('common.home'),
-          tabBarIcon: ({ focused, color, size }: { focused: boolean; color: string; size: number }) => <TabIcon name={focused ? 'home' : 'home-outline'} color={color} size={size} />,
+          tabBarIcon: tabIcon(House),
           tabBarBadge: unread ? unread : undefined,
           tabBarBadgeStyle: badgeStyle,
         }}
@@ -227,7 +208,7 @@ function MainTabNavigator() {
         component={LeaderboardScreen}
         options={{
           tabBarLabel: t('common.leaderboard'),
-          tabBarIcon: ({ focused, color, size }: { focused: boolean; color: string; size: number }) => <TabIcon name={focused ? 'trophy' : 'trophy-outline'} color={color} size={size} />,
+          tabBarIcon: tabIcon(Trophy),
         }}
       />
       <Tab.Screen
@@ -235,7 +216,7 @@ function MainTabNavigator() {
         component={HistoryStackNavigator}
         options={{
           tabBarLabel: t('common.history'),
-          tabBarIcon: ({ focused, color, size }: { focused: boolean; color: string; size: number }) => <TabIcon name={focused ? 'time' : 'time-outline'} color={color} size={size} />,
+          tabBarIcon: tabIcon(History),
         }}
       />
       <Tab.Screen
@@ -243,7 +224,7 @@ function MainTabNavigator() {
         component={FriendsScreen}
         options={{
           tabBarLabel: t('friends.title'),
-          tabBarIcon: ({ focused, color, size }: { focused: boolean; color: string; size: number }) => <TabIcon name={focused ? 'people' : 'people-outline'} color={color} size={size} />,
+          tabBarIcon: tabIcon(Users),
           tabBarBadge: incoming || undefined,
           tabBarBadgeStyle: badgeStyle,
         }}
@@ -253,7 +234,7 @@ function MainTabNavigator() {
         component={ProfileStackNavigator}
         options={{
           tabBarLabel: t('common.profile'),
-          tabBarIcon: ({ focused, color, size }: { focused: boolean; color: string; size: number }) => <TabIcon name={focused ? 'person' : 'person-outline'} color={color} size={size} />,
+          tabBarIcon: tabIcon(CircleUserRound),
         }}
       />
     </Tab.Navigator>
@@ -264,8 +245,7 @@ const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 
 function AuthStackNavigator() {
   const { t } = useTranslation();
-  const { colors } = useTheme();
-  const legalHeader = { headerShown: true, headerStyle: { backgroundColor: colors.bgSecondary }, headerTintColor: colors.textPrimary, headerTitleStyle: { fontWeight: '800' as const } };
+  const legalHeader = { ...useHeaderOptions(), headerShown: true };
   return (
     <AuthStack.Navigator screenOptions={{ headerShown: false }}>
       <AuthStack.Screen name="Login" component={LoginScreen} />

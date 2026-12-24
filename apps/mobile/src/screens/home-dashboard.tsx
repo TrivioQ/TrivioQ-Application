@@ -1,94 +1,165 @@
-import React, { useState, useEffect, useLayoutEffect, useCallback } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, Modal, ScrollView, RefreshControl } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { QuestionDropPayload } from '@trivioq/shared-types';
+import { toast } from 'sonner-native';
+import { STREAK_MILESTONES, type DropHistoryItem, type QuestionDropPayload, type TodayProgress } from '@trivioq/shared-types';
 import { useAuth } from '../context/auth-context';
 import { useTheme } from '../context/ThemeContext';
-import { ThemeColors } from '../theme/colors';
+import { fonts } from '../theme/fonts';
 import { radius } from '../theme/radius';
 import { NotificationBell } from '../components/notification-bell';
-import { ProgressRing } from '../components/progress-ring';
 import { ScoreTrendChart } from '../components/score-trend-chart';
-import { SegmentedControl, Skeleton, StatCard } from '../components/ui';
+import { DayStrip, type StripMark } from '../components/day-strip';
+import { DropRow } from '../components/drop-row';
+import { PaywallDialog } from '../components/paywall-dialog';
+import { CircleAlert, Flame, RotateCcw, SlidersHorizontal, Star, Timer, Zap, type LucideIcon } from '../components/icons';
+import { Button, Card, LinkRow, Notice, Screen, SegmentedControl, Skeleton, StackCard, Tag, Text, TextLink } from '../components/ui';
 import { api, queryKeys, useMe, useToday } from '../api/queries';
+import { daysLeftInWeek, dropStatus, formatClock, formatCountdown, formatUntil, utcDayStart, windowBounds } from '../lib/format';
 import apiClient from '../api/client';
 
-function formatTime(seconds: number) {
-  const m = Math.floor(seconds / 60)
-    .toString()
-    .padStart(2, '0');
-  const s = (seconds % 60).toString().padStart(2, '0');
-  return `${m}:${s}`;
+const secondsUntil = (time: number) => Math.max(0, Math.floor((time - Date.now()) / 1000));
+
+function StatChip({ icon: Icon, value, label, tone }: { icon: LucideIcon; value: number; label: string; tone: 'hot' | 'accent' }) {
+  const { colors } = useTheme();
+  return (
+    <View accessible accessibilityLabel={`${value.toLocaleString()} ${label}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 42, paddingHorizontal: 13, borderRadius: radius.control, backgroundColor: tone === 'hot' ? colors.hotSoft : colors.accentSoft }}>
+      <Icon size={18} color={colors[tone]} />
+      <Text tone={tone} style={{ fontFamily: fonts.displayBold, fontSize: 18 }}>
+        {value.toLocaleString()}
+      </Text>
+      <Text variant="small" tone={tone} style={{ fontFamily: fonts.medium }}>
+        {label}
+      </Text>
+    </View>
+  );
 }
 
-/** "in 2h 15m" / "in 5m" style relative label for an upcoming time. */
-function formatUntil(iso: string, t: (key: string, options?: any) => string) {
-  const mins = Math.max(1, Math.round((new Date(iso).getTime() - Date.now()) / 60_000));
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return h > 0 ? t('home.inHoursMinutes', { h, m }) : t('home.inMinutes', { m });
-}
-
-function getGreeting(name: string | undefined | null, t: (key: string, options?: any) => string) {
-  const hour = new Date().getHours();
-  const prefix = hour < 12 ? t('home.greetingMorning') : hour < 17 ? t('home.greetingAfternoon') : t('home.greetingEvening');
-  return name ? `${prefix}, ${name}` : prefix;
-}
-
-function ActiveDropBanner({ drop, navigation, colors, styles }: { drop: QuestionDropPayload; navigation: any; colors: ThemeColors; styles: any }) {
+/** The live drop. Opening it is the main thing to do on this screen, so the whole card leads to one button. */
+function LiveDropCard({ drop, onOpen, onExpire, children }: { drop: QuestionDropPayload; onOpen: () => void; onExpire: () => void; children: React.ReactNode }) {
   const { t } = useTranslation();
-  const [timeLeft, setTimeLeft] = useState<number>(() => Math.max(0, Math.floor((drop.expiresAt - Date.now()) / 1000)));
-  const [isExpired, setIsExpired] = useState(timeLeft === 0);
+  const { colors } = useTheme();
+  // Once the question is revealed, its own shorter timer counts.
+  const deadline = drop.answerDeadline ?? drop.expiresAt;
+  const [timeLeft, setTimeLeft] = useState(() => secondsUntil(deadline));
 
   useEffect(() => {
-    if (isExpired) return;
-    const id = setInterval(() => {
-      const diff = Math.max(0, Math.floor((drop.expiresAt - Date.now()) / 1000));
-      setTimeLeft(diff);
-      if (diff === 0) {
-        setIsExpired(true);
+    const tick = () => {
+      const left = secondsUntil(deadline);
+      setTimeLeft(left);
+      if (left === 0) {
         clearInterval(id);
+        onExpire();
       }
-    }, 1000);
+    };
+    const id = setInterval(tick, 1000);
+    tick();
     return () => clearInterval(id);
-  }, [drop.expiresAt, isExpired]);
+  }, [deadline]);
 
-  const difficultyColors: Record<string, string> = {
-    easy: colors.success,
-    medium: colors.warning,
-    hard: colors.error,
-  };
-  const diffColor = difficultyColors[drop.difficulty] ?? colors.textSecondary;
+  const expired = timeLeft === 0;
+  const clock = formatCountdown(timeLeft);
 
   return (
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${isExpired ? t('home.expiredDrop') : t('home.activeDrop')}. ${drop.difficulty}, ${drop.category}, ${drop.pointsValue} pts. ${formatTime(timeLeft)}`} accessibilityHint={t('home.tapToAnswer')} style={[styles.heroBanner, isExpired && styles.heroBannerExpired]} onPress={() => navigation.navigate('DropActive')} activeOpacity={0.88}>
-      <View style={styles.heroStatusRow}>
-        {!isExpired && <View style={styles.pulseDot} />}
-        <Text style={styles.heroStatusText}>{isExpired ? t('home.expiredDrop') : t('home.activeDrop')}</Text>
+    <StackCard>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+        <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          <Tag label={drop.category} />
+          <Tag label={t(`common.${drop.difficulty}`)} />
+          <Tag label={t('drop.worth', { count: drop.pointsValue })} />
+        </View>
+        {!expired && (
+          <View accessible accessibilityRole="timer" accessibilityLabel={t('drop.timeLeftA11y', { time: clock })} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Timer size={20} color={colors.hot} />
+            <Text tone="hot" style={{ fontFamily: fonts.displayBold, fontSize: 23, lineHeight: 28, fontVariant: ['tabular-nums'] }}>
+              {clock}
+            </Text>
+          </View>
+        )}
       </View>
-
-      <View style={styles.heroBadgesRow}>
-        <Text style={[styles.diffBadge, { color: diffColor, borderColor: diffColor + '40', backgroundColor: diffColor + '18' }]}>{drop.difficulty.toUpperCase()}</Text>
-        <Text style={styles.catBadge}>{drop.category}</Text>
-        <Text style={styles.ptsBadge}>{drop.pointsValue} pts</Text>
+      <View style={{ gap: 6 }}>
+        <Text variant="h1" header style={{ fontSize: 25, lineHeight: 30 }}>
+          {expired ? t('home.expiredTitle') : drop.answerDeadline ? t('home.openTitle') : t('home.liveTitle')}
+        </Text>
+        <Text tone="mute">{expired ? t('home.expiredBody') : drop.answerDeadline ? t('home.openBody') : t('home.liveBody')}</Text>
       </View>
+      {expired ? children : <Button icon={Zap} label={drop.answerDeadline ? t('home.continueDrop') : t('home.openDrop')} onPress={onOpen} />}
+    </StackCard>
+  );
+}
 
-      <Text style={[styles.heroTimer, isExpired ? styles.timerExpired : timeLeft <= 60 ? styles.timerUrgent : styles.timerNormal]}>{formatTime(timeLeft)}</Text>
-      {!isExpired && <Text style={styles.tapToAnswer}>{t('home.tapToAnswer')}</Text>}
-    </TouchableOpacity>
+function WindowCard({ today, answered, live }: { today: TodayProgress; answered: DropHistoryItem[]; live: boolean }) {
+  const { t } = useTranslation();
+  const now = Date.now();
+  const [start, end] = windowBounds(today, now);
+  const at = (time: number) => (time - start) / (end - start);
+  const next = today.nextDropAt ? new Date(today.nextDropAt).getTime() : null;
+
+  const kinds = { correct: 'correct', incorrect: 'wrong', revealed: 'shown', unanswered: 'shown' } as const;
+  const marks: StripMark[] = answered.map((d) => ({ at: at(new Date(d.answeredAt!).getTime()), kind: kinds[dropStatus(d)], label: formatClock(d.answeredAt!) }));
+  if (live) marks.push({ at: at(now), kind: 'live', label: t('home.liveNow') });
+  if (next && next > now && next <= end) marks.push({ at: at(next), kind: 'next', label: t('home.nextDropAt', { when: formatUntil(next, t) }) });
+
+  const title = t('home.windowTitle', { start: formatClock(start), end: formatClock(end) });
+  const count = t('home.todayAnswered', { answered: today.answeredToday, received: Math.max(today.receivedToday, today.answeredToday) });
+  const upcoming = next ? t('home.nextDropAt', { when: formatUntil(next, t) }) : t('home.noMoreDropsToday');
+
+  return (
+    <Card style={{ gap: 14 }}>
+      <View style={{ gap: 2 }}>
+        <Text variant="h3" header>
+          {title}
+        </Text>
+        <Text variant="small" tone="mute">
+          {count}
+        </Text>
+      </View>
+      <DayStrip marks={marks} progress={at(now)} endLabel={formatClock(end)} summary={`${title}. ${count}. ${live ? `${t('home.liveNow')}. ` : ''}${upcoming}`} />
+      {!next && !live && (
+        <Text variant="small" tone="mute">
+          {t('home.noMoreDropsToday')}
+        </Text>
+      )}
+    </Card>
+  );
+}
+
+function MilestoneCard({ streak }: { streak: number }) {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
+  const next = STREAK_MILESTONES.find((m) => m > streak);
+  return (
+    <Card>
+      <Text variant="h3" header>
+        {next ? t('home.nextMilestone', { count: next }) : t('home.allMilestones')}
+      </Text>
+      {next && (
+        <View accessible accessibilityRole="progressbar" accessibilityLabel={t('home.milestoneProgress', { count: streak, target: next })} accessibilityValue={{ min: 0, max: next, now: streak }} style={{ flexDirection: 'row', gap: 4 }}>
+          {next <= 14 ? (
+            Array.from({ length: next }, (_, i) => <View key={i} style={{ flex: 1, height: 22, borderRadius: 5, backgroundColor: i < streak ? colors.tileB : colors.sunk }} />)
+          ) : (
+            <View style={{ flex: 1, height: 22, borderRadius: 5, backgroundColor: colors.sunk, overflow: 'hidden' }}>
+              <View style={{ width: `${(streak / next) * 100}%`, height: '100%', backgroundColor: colors.tileB }} />
+            </View>
+          )}
+        </View>
+      )}
+      <Text variant="small" tone="mute">
+        {streak > 0 ? t('home.streakRule', { count: streak }) : t('home.streakRuleZero')}
+      </Text>
+    </Card>
   );
 }
 
 export default function HomeDashboard({ navigation }: any) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { userId } = useAuth();
   const queryClient = useQueryClient();
-  const { colors } = useTheme();
-  const styles = React.useMemo(() => createStyles(colors), [colors]);
   const [isPaywallVisible, setIsPaywallVisible] = useState(false);
   const [trendMode, setTrendMode] = useState<'weekly' | 'monthly'>('weekly');
   const [refreshing, setRefreshing] = useState(false);
+  const [expiredDropId, setExpiredDropId] = useState<string | null>(null);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -111,11 +182,12 @@ export default function HomeDashboard({ navigation }: any) {
         setIsPaywallVisible(true);
       } else {
         console.error('Failed to request drop:', err.response?.data || err.message);
+        toast.error(err.response?.data?.error || t('home.requestFailed'));
       }
     },
   });
 
-  const { data: profileData, isLoading: profileLoading, error: profileError, refetch: refetchProfile } = useMe();
+  const { data: profile, isLoading: profileLoading, error: profileError, refetch: refetchProfile } = useMe();
   const { data: today, refetch: refetchToday } = useToday();
 
   const {
@@ -127,7 +199,7 @@ export default function HomeDashboard({ navigation }: any) {
     queryFn: async () => {
       try {
         const response = await apiClient.get('/v1/drops/active');
-        return response.status === 204 || !response.data ? null : (response.data as QuestionDropPayload);
+        return response.status === 204 || !response.data || Object.keys(response.data).length === 0 ? null : (response.data as QuestionDropPayload);
       } catch (error: any) {
         if (error.response?.status === 404) return null;
         throw error;
@@ -139,487 +211,149 @@ export default function HomeDashboard({ navigation }: any) {
   const { data: weekly = [], refetch: refetchWeekly } = useQuery({ queryKey: queryKeys.scoreHistory('weekly'), queryFn: () => api.scoreHistory('weekly'), enabled: !!userId });
   const { data: monthly = [], refetch: refetchMonthly } = useQuery({ queryKey: queryKeys.scoreHistory('monthly'), queryFn: () => api.scoreHistory('monthly'), enabled: !!userId });
   const { data: weekRank, refetch: refetchWeekRank } = useQuery({ queryKey: queryKeys.leaderboardMe('global', 'weekly'), queryFn: () => api.leaderboardMe('global', 'weekly'), enabled: !!userId });
-  const { data: monthRank, refetch: refetchMonthRank } = useQuery({ queryKey: queryKeys.leaderboardMe('global', 'monthly'), queryFn: () => api.leaderboardMe('global', 'monthly'), enabled: !!userId });
+  // Under the 'dropHistory' prefix, so answering a drop refreshes it.
+  const { data: recent, refetch: refetchRecent } = useQuery({ queryKey: ['dropHistory', 'recent'], queryFn: () => api.dropHistory({ filter: 'all', category: null, limit: 50 }), enabled: !!userId, staleTime: 30_000 });
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.allSettled([refetchProfile(), refetchToday(), refetchDrop(), refetchWeekly(), refetchMonthly(), refetchWeekRank(), refetchMonthRank()]);
+    await Promise.allSettled([refetchProfile(), refetchToday(), refetchDrop(), refetchWeekly(), refetchMonthly(), refetchWeekRank(), refetchRecent()]);
     setRefreshing(false);
-  }, [refetchProfile, refetchToday, refetchDrop, refetchWeekly, refetchMonthly, refetchWeekRank, refetchMonthRank]);
+  }, [refetchProfile, refetchToday, refetchDrop, refetchWeekly, refetchMonthly, refetchWeekRank, refetchRecent]);
 
-  const displayName = profileData?.displayName || profileData?.username;
-  const currentWeek = weekly[0];
-  const currentMonth = monthly[0];
-  const accuracyPct = profileData && profileData.questionsAnswered > 0 ? Math.round((profileData.correctAnswers / profileData.questionsAnswered) * 100) : null;
+  const name = profile?.displayName || profile?.username;
+  const streak = profile?.currentStreak ?? 0;
+  const answeredCount = profile?.questionsAnswered ?? 0;
+  const accuracy = profile && answeredCount > 0 ? `${Math.round((profile.correctAnswers / answeredCount) * 100)}%` : t('common.dashPlaceholder');
+
+  const drops = recent?.drops ?? [];
+  const answeredToday = drops.filter((d) => d.answeredAt && new Date(d.answeredAt).getTime() >= utcDayStart());
+  // Nothing answered today: show the latest questions instead of an empty list.
+  const listed = (answeredToday.length ? answeredToday : drops.filter((d) => d.answeredAt)).slice(0, 5);
+  const windowEnd = today ? windowBounds(today, Date.now())[1] : 0;
+  const isLive = !!activeDrop && activeDrop.dropId !== expiredDropId;
+
+  const requestButton = <Button kind="line" icon={Zap} label={onDemandMutation.isPending ? t('home.requesting') : t('home.requestNext')} busy={onDemandMutation.isPending} onPress={() => onDemandMutation.mutate()} />;
 
   return (
-    <View style={styles.outerContainer}>
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} />}>
-        <Text accessibilityRole="header" style={styles.greeting}>
-          {getGreeting(displayName, t)}
-        </Text>
-        <Text style={styles.subtitle}>{t('home.subtitle')}</Text>
-
-        {/* ── Streak at risk ── */}
-        {today?.streakAtRisk && (
-          <View accessibilityRole="alert" style={styles.riskBanner}>
-            <Text style={styles.riskEmoji}>🔥</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.riskTitle}>{t('home.streakAtRiskTitle', { count: today.currentStreak })}</Text>
-              <Text style={styles.riskBody}>{new Date(today.windowEnd).getTime() > Date.now() ? t('home.streakAtRiskBody', { until: formatUntil(today.windowEnd, t) }) : t('home.streakAtRiskBodyLate')}</Text>
-            </View>
-          </View>
-        )}
-
-        {/* ── Active Drop Banner (hero) or useful empty state ── */}
-        {dropLoading ? (
-          <Skeleton height={150} rounded={radius.xl} style={{ marginBottom: 20 }} />
-        ) : activeDrop ? (
-          <ActiveDropBanner drop={activeDrop} navigation={navigation} colors={colors} styles={styles} />
-        ) : (
-          <View style={styles.noDropBanner}>
-            <Text style={styles.noDropIcon}>⏳</Text>
-            <Text style={styles.noDropText}>{t('home.noDropTitle')}</Text>
-            <Text style={styles.noDropSub}>{today?.nextDropAt ? t('home.nextDropAt', { when: formatUntil(today.nextDropAt, t) }) : t('home.noDropSub')}</Text>
-            {today?.lastResult && (
-              <View style={styles.lastResultRow}>
-                <Text style={styles.lastResultText}>
-                  {today.lastResult.revealedAnswer ? '👁' : today.lastResult.wasCorrect ? '✅' : '❌'} {t('home.lastResult', { category: today.lastResult.category ?? '—', points: today.lastResult.pointsAwarded })}
-                </Text>
-              </View>
-            )}
-            {weekRank?.rank != null && (
-              <Text style={styles.lastResultText}>
-                {t('home.rankThisWeekShort', { rank: weekRank.rank })}
-                {weekRank.pointsToNextRank ? ` · ${t('home.pointsToNext', { count: weekRank.pointsToNextRank })}` : ''}
-              </Text>
-            )}
-          </View>
-        )}
-
-        {/* ── Today's progress ── */}
-        {today && (
-          <View style={styles.todayCard}>
-            <ProgressRing value={today.answeredToday} max={Math.max(today.receivedToday, 1)} label={`${today.answeredToday}/${Math.max(today.receivedToday, today.answeredToday)}`} sublabel={t('home.answered')} />
-            <View style={{ flex: 1, marginLeft: 16 }}>
-              <Text style={styles.todayTitle}>{t('home.todayTitle')}</Text>
-              <Text style={styles.todayLine}>{t('home.todayAnswered', { answered: today.answeredToday, received: today.receivedToday })}</Text>
-              <Text style={styles.todayLine}>{today.nextDropAt ? t('home.nextDropAt', { when: formatUntil(today.nextDropAt, t) }) : t('home.noMoreDropsToday')}</Text>
-            </View>
-          </View>
-        )}
-
-        {/* ── Stats ── */}
-        {profileLoading ? (
-          <View style={styles.statsGrid}>
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} width="47%" height={84} rounded={radius.lg} />
-            ))}
-          </View>
-        ) : profileError ? (
-          <View style={styles.errorContainer}>
-            <Text style={styles.errorText}>{t('home.failedMetrics')}</Text>
-            <TouchableOpacity accessibilityRole="button" style={styles.retryButton} onPress={() => refetchProfile()}>
-              <Text style={styles.retryButtonText}>{t('common.retry')}</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={styles.statsGrid}>
-            <StatCard label={t('home.weeklyScore')} value={(currentWeek?.totalScore ?? 0).toLocaleString()} sub={weekRank?.rank ? t('home.rankThisWeek', { rank: weekRank.rank }) : t('home.noRankYet')} />
-            <StatCard label={t('home.monthlyScore')} value={(currentMonth?.totalScore ?? 0).toLocaleString()} sub={monthRank?.rank ? t('home.rankThisMonth', { rank: monthRank.rank }) : t('home.noRankYet')} />
-            <StatCard label={t('home.streak')} value={`🔥 ${profileData?.currentStreak ?? 0}`} accent={today?.streakAtRisk ? colors.warning : undefined} />
-            <StatCard label={t('home.totalScore')} value={`⭐ ${(profileData?.cumulativeScore ?? 0).toLocaleString()}`} />
-            <StatCard label={t('home.accuracy')} value={accuracyPct !== null ? `${accuracyPct}%` : '—'} sub={t('home.accuracySub', { count: profileData?.questionsAnswered ?? 0 })} />
-          </View>
-        )}
-
-        {/* ── Score trend ── */}
-        <View style={styles.chartCard}>
-          <View style={styles.chartHeader}>
-            <Text style={styles.chartTitle}>{t('home.scoreTrend')}</Text>
-            <SegmentedControl
-              style={{ width: 170 }}
-              value={trendMode}
-              onChange={setTrendMode}
-              options={[
-                { value: 'weekly', label: t('scoreHistory.weekly') },
-                { value: 'monthly', label: t('scoreHistory.monthly') },
-              ]}
-            />
-          </View>
-          <ScoreTrendChart data={trendMode === 'weekly' ? weekly : monthly} mode={trendMode} />
-        </View>
-
-        {/* ── Quick links ── */}
-        <View style={styles.quickLinks}>
-          <TouchableOpacity accessibilityRole="button" style={styles.preferencesButton} onPress={() => navigation.navigate('History', { screen: 'ReviewMistakes' })} activeOpacity={0.8}>
-            <Text style={styles.preferencesButtonText}>🧠 {t('home.reviewMistakes')}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="button" style={styles.preferencesButton} onPress={() => navigation.navigate('Profile', { screen: 'Preferences' })} activeOpacity={0.8}>
-            <Text style={styles.preferencesButtonText}>⚙️ {t('home.editPreferences')}</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Spacer so content doesn't sit under the FAB */}
-        <View style={{ height: 100 }} />
-      </ScrollView>
-
-      {/* ── Floating Action Button — Request Next Drop ── */}
-      <View style={styles.fabContainer}>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('home.requestNext')} accessibilityState={{ busy: onDemandMutation.isPending }} style={[styles.fab, onDemandMutation.isPending && styles.fabDisabled]} onPress={() => onDemandMutation.mutate()} disabled={onDemandMutation.isPending} activeOpacity={0.85}>
-          {onDemandMutation.isPending ? <ActivityIndicator color={colors.onAccent} size="small" /> : <Text style={styles.fabText}>⚡ {t('home.requestNext')}</Text>}
-        </TouchableOpacity>
-      </View>
-
-      {/* Paywall Modal */}
-      <Modal visible={isPaywallVisible} animationType="slide" transparent={true} onRequestClose={() => setIsPaywallVisible(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text accessibilityRole="header" style={styles.modalTitle}>
-              {t('home.paywallTitle')}
+    <>
+      <Screen onRefresh={onRefresh} refreshing={refreshing} showsVerticalScrollIndicator={false}>
+        <View style={{ gap: 12 }}>
+          <View style={{ gap: 2 }}>
+            <Text variant="h1" header>
+              {name ? t('home.greeting', { name }) : t('home.title')}
             </Text>
-            <Text style={styles.modalBody}>{t('home.paywallBody')}</Text>
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.premiumButton}
-              onPress={() => {
-                setIsPaywallVisible(false);
-                navigation.navigate('Profile', { screen: 'Subscription' });
-              }}
-            >
-              <Text style={styles.premiumButtonText}>{t('home.paywallCta')}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" onPress={() => setIsPaywallVisible(false)} style={{ marginTop: 12 }}>
-              <Text style={{ color: colors.textSecondary, fontSize: 14 }}>{t('home.paywallDismiss')}</Text>
-            </TouchableOpacity>
+            <Text tone="mute">{t('home.subtitle')}</Text>
           </View>
+          {profileLoading ? (
+            <Skeleton height={42} width="70%" rounded={radius.control} />
+          ) : profileError ? (
+            <Notice icon={CircleAlert} tone="bad">
+              <Text variant="smallStrong" tone="bad">
+                {t('home.failedMetrics')}
+              </Text>
+              <TextLink chevron={false} label={t('common.retry')} onPress={() => refetchProfile()} />
+            </Notice>
+          ) : (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              <StatChip icon={Flame} tone="hot" value={streak} label={t('home.inARow')} />
+              <StatChip icon={Star} tone="accent" value={profile?.cumulativeScore ?? 0} label={t('home.points')} />
+            </View>
+          )}
         </View>
-      </Modal>
-    </View>
+
+        {today?.streakAtRisk && (
+          <Notice icon={Flame} tone="hot" accessibilityRole="alert">
+            <Text variant="strong" tone="hot">
+              {t('home.streakAtRiskTitle', { count: today.currentStreak })}
+            </Text>
+            <Text variant="small" tone="hot">
+              {windowEnd > Date.now() ? t('home.streakAtRiskBody', { until: formatUntil(windowEnd, t) }) : t('home.streakAtRiskBodyLate')}
+            </Text>
+          </Notice>
+        )}
+
+        {dropLoading ? (
+          <Skeleton height={230} />
+        ) : activeDrop ? (
+          <LiveDropCard key={activeDrop.dropId} drop={activeDrop} onOpen={() => navigation.navigate('DropActive')} onExpire={() => setExpiredDropId(activeDrop.dropId)}>
+            {requestButton}
+          </LiveDropCard>
+        ) : (
+          <StackCard>
+            <View style={{ gap: 6 }}>
+              <Text variant="h1" header style={{ fontSize: 25, lineHeight: 30 }}>
+                {t('home.noDropTitle')}
+              </Text>
+              <Text tone="mute">
+                {today?.nextDropAt ? `${t('home.nextDropAt', { when: formatUntil(today.nextDropAt, t) })}. ` : ''}
+                {t('home.noDropSub')}
+              </Text>
+            </View>
+            {requestButton}
+          </StackCard>
+        )}
+
+        {today && <WindowCard today={today} answered={answeredToday} live={isLive} />}
+
+        <Card style={{ gap: 6 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <Text variant="h3" header>
+              {t('home.weeklyScore')}
+            </Text>
+            <Text variant="small" tone="mute">
+              {t('home.daysLeft', { count: daysLeftInWeek() })}
+            </Text>
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 10 }}>
+            <Text variant="number">{weekRank?.rank ? `#${weekRank.rank}` : t('common.dashPlaceholder')}</Text>
+            <Text variant="strong">{t('home.pointsCount', { count: weekRank?.score ?? 0 })}</Text>
+          </View>
+          <Text variant="small" tone="mute">
+            {!weekRank?.rank ? t('home.noRankYet') : weekRank.pointsToNextRank ? t('home.pointsToNext', { count: weekRank.pointsToNextRank }) : t('leaderboard.youLead')}
+          </Text>
+          <TextLink label={t('home.seeLeaderboard')} onPress={() => navigation.navigate('Leaderboard')} style={{ marginBottom: -10 }} />
+        </Card>
+
+        <MilestoneCard streak={streak} />
+
+        <Card>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text variant="h2" header style={{ flexShrink: 1 }}>
+              {answeredToday.length || !listed.length ? t('home.answeredToday') : t('home.latestAnswers')}
+            </Text>
+            <TextLink label={t('home.fullHistory')} onPress={() => navigation.navigate('History', { screen: 'HistoryHome' })} style={{ marginRight: -4 }} />
+          </View>
+          {listed.length === 0 ? <Text tone="mute">{t('home.noDropsYet')}</Text> : listed.map((d) => <DropRow key={d.id} drop={d} time={answeredToday.length ? formatClock(d.answeredAt!) : new Date(d.answeredAt!).toLocaleDateString(i18n.language, { month: 'short', day: 'numeric' })} />)}
+        </Card>
+
+        <Card style={{ gap: 14 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+            <Text variant="number">{accuracy}</Text>
+            <Text variant="small" tone="mute" style={{ flex: 1 }}>
+              {answeredCount ? t('home.accuracyOf', { correct: profile!.correctAnswers.toLocaleString(), answered: answeredCount.toLocaleString() }) : t('home.noAnswersYet')}
+            </Text>
+          </View>
+          <Text variant="h3" header>
+            {t('home.scoreTrend')}
+          </Text>
+          <SegmentedControl
+            value={trendMode}
+            onChange={setTrendMode}
+            options={[
+              { value: 'weekly', label: t('scoreHistory.weekly') },
+              { value: 'monthly', label: t('scoreHistory.monthly') },
+            ]}
+          />
+          <ScoreTrendChart data={trendMode === 'weekly' ? weekly : monthly} mode={trendMode} />
+        </Card>
+
+        <Card style={{ padding: 0, gap: 0, overflow: 'hidden' }}>
+          <LinkRow first icon={RotateCcw} label={t('home.reviewMistakes')} onPress={() => navigation.navigate('History', { screen: 'ReviewMistakes', initial: false })} />
+          <LinkRow icon={SlidersHorizontal} label={t('home.editPreferences')} onPress={() => navigation.navigate('Profile', { screen: 'Preferences', initial: false })} />
+        </Card>
+      </Screen>
+
+      <PaywallDialog visible={isPaywallVisible} onClose={() => setIsPaywallVisible(false)} onSeePlan={() => navigation.navigate('Profile', { screen: 'Subscription', initial: false })} />
+    </>
   );
 }
-
-const createStyles = (colors: ThemeColors) =>
-  StyleSheet.create({
-    outerContainer: {
-      flex: 1,
-      backgroundColor: colors.bgPrimary,
-    },
-    scrollView: {
-      flex: 1,
-    },
-    scrollContent: {
-      paddingHorizontal: 20,
-      paddingTop: 28,
-    },
-
-    // Greeting
-    greeting: {
-      fontSize: 26,
-      fontWeight: '800',
-      color: colors.textPrimary,
-      marginBottom: 4,
-    },
-    subtitle: {
-      fontSize: 15,
-      color: colors.textSecondary,
-      marginBottom: 24,
-    },
-
-    // Hero drop banner
-    heroBanner: {
-      width: '100%',
-      backgroundColor: colors.brand + '12',
-      borderWidth: 2,
-      borderColor: colors.brand,
-      borderRadius: radius.xl,
-      padding: 20,
-      marginBottom: 20,
-    },
-    heroBannerExpired: {
-      borderColor: colors.error,
-      backgroundColor: colors.error + '10',
-    },
-    heroStatusRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginBottom: 12,
-      gap: 8,
-    },
-    pulseDot: {
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-      backgroundColor: colors.brand,
-    },
-    heroStatusText: {
-      fontSize: 13,
-      fontWeight: '700',
-      color: colors.brand,
-      textTransform: 'uppercase',
-      letterSpacing: 0.8,
-    },
-    heroBadgesRow: {
-      flexDirection: 'row',
-      gap: 8,
-      marginBottom: 16,
-      flexWrap: 'wrap',
-    },
-    diffBadge: {
-      fontSize: 11,
-      fontWeight: '700',
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: radius.full,
-      borderWidth: 1,
-    },
-    catBadge: {
-      fontSize: 11,
-      color: colors.textSecondary,
-      backgroundColor: colors.borderColor,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: radius.full,
-    },
-    ptsBadge: {
-      fontSize: 11,
-      color: colors.brand,
-      backgroundColor: colors.brand + '18',
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: radius.full,
-    },
-    heroTimer: {
-      fontSize: 48,
-      fontWeight: 'bold',
-      fontVariant: ['tabular-nums'],
-      marginBottom: 4,
-    },
-    timerNormal: { color: colors.brand },
-    timerUrgent: { color: colors.warning },
-    timerExpired: { color: colors.error },
-    tapToAnswer: {
-      fontSize: 13,
-      color: colors.brand,
-      fontWeight: '600',
-    },
-
-    // No-drop / skeleton banners
-    bannerSkeleton: {
-      width: '100%',
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-      backgroundColor: colors.bgSecondary,
-      borderRadius: radius.lg,
-      padding: 18,
-      marginBottom: 20,
-    },
-    skeletonLabel: { color: colors.textSecondary, fontSize: 14 },
-    noDropBanner: {
-      width: '100%',
-      backgroundColor: colors.bgSecondary,
-      borderWidth: 1,
-      borderColor: colors.borderColor,
-      borderRadius: radius.lg,
-      padding: 24,
-      marginBottom: 20,
-      alignItems: 'center',
-    },
-    noDropIcon: { fontSize: 36, marginBottom: 10 },
-    noDropText: {
-      fontSize: 15,
-      fontWeight: '700',
-      color: colors.textSecondary,
-      marginBottom: 6,
-    },
-    noDropSub: {
-      fontSize: 13,
-      color: colors.textSecondary,
-      textAlign: 'center',
-      lineHeight: 18,
-    },
-
-    // Stats strip
-    statsStrip: {
-      flexDirection: 'row',
-      backgroundColor: colors.bgSecondary,
-      borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.borderColor,
-      marginBottom: 16,
-      overflow: 'hidden',
-    },
-    statItem: {
-      flex: 1,
-      alignItems: 'center',
-      paddingVertical: 18,
-    },
-    statEmoji: { fontSize: 22, marginBottom: 4 },
-    statValue: {
-      fontSize: 22,
-      fontWeight: '800',
-      color: colors.textPrimary,
-      marginBottom: 2,
-    },
-    statLabel: {
-      fontSize: 12,
-      color: colors.textSecondary,
-      fontWeight: '500',
-    },
-    statDivider: {
-      width: 1,
-      backgroundColor: colors.borderColor,
-    },
-
-    // Streak at risk
-    riskBanner: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-      backgroundColor: colors.warning + '18',
-      borderWidth: 1,
-      borderColor: colors.warning,
-      borderRadius: radius.lg,
-      padding: 14,
-      marginBottom: 16,
-    },
-    riskEmoji: { fontSize: 28 },
-    riskTitle: { fontSize: 15, fontWeight: '800', color: colors.textPrimary },
-    riskBody: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
-
-    // Empty state extras
-    lastResultRow: { marginTop: 12 },
-    lastResultText: { fontSize: 13, color: colors.textPrimary, fontWeight: '600', marginTop: 6, textAlign: 'center' },
-
-    // Today card
-    todayCard: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      backgroundColor: colors.bgSecondary,
-      borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.borderColor,
-      padding: 16,
-      marginBottom: 16,
-    },
-    todayTitle: { fontSize: 16, fontWeight: '800', color: colors.textPrimary, marginBottom: 4 },
-    todayLine: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
-
-    // Stats grid
-    statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginBottom: 16 },
-
-    // Chart
-    chartCard: {
-      backgroundColor: colors.bgSecondary,
-      borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: colors.borderColor,
-      padding: 16,
-      marginBottom: 16,
-    },
-    chartHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8 },
-    chartTitle: { fontSize: 16, fontWeight: '800', color: colors.textPrimary },
-
-    quickLinks: { gap: 8 },
-
-    // Preferences outline button
-    preferencesButton: {
-      borderWidth: 1,
-      borderColor: colors.borderColor,
-      borderRadius: radius.md,
-      padding: 14,
-      alignItems: 'center',
-      marginBottom: 8,
-    },
-    preferencesButtonText: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: colors.textSecondary,
-    },
-
-    // FAB
-    fabContainer: {
-      position: 'absolute',
-      bottom: 32,
-      left: 20,
-      right: 20,
-    },
-    fab: {
-      backgroundColor: colors.brand,
-      borderRadius: radius.pill,
-      paddingVertical: 16,
-      alignItems: 'center',
-      shadowColor: colors.brand,
-      shadowOffset: { width: 0, height: 6 },
-      shadowOpacity: 0.45,
-      shadowRadius: 16,
-      elevation: 10,
-    },
-    fabDisabled: { opacity: 0.6 },
-    fabText: {
-      color: colors.onAccent,
-      fontSize: 17,
-      fontWeight: '800',
-    },
-
-    // Error state
-    loader: { marginVertical: 30 },
-    errorContainer: { alignItems: 'center', marginVertical: 30 },
-    errorText: { color: colors.error, marginBottom: 12, fontSize: 14 },
-    retryButton: {
-      backgroundColor: colors.brand,
-      borderRadius: radius.md,
-      paddingVertical: 10,
-      paddingHorizontal: 24,
-    },
-    retryButtonText: { color: colors.onAccent, fontWeight: '700', fontSize: 14 },
-
-    // Paywall modal
-    modalOverlay: {
-      flex: 1,
-      backgroundColor: colors.scrim,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    modalContent: {
-      width: '88%',
-      backgroundColor: colors.bgSecondary,
-      padding: 30,
-      borderRadius: radius.xl,
-      alignItems: 'center',
-      borderWidth: 1,
-      borderColor: colors.brandSoft,
-      shadowColor: colors.overlay,
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.4,
-      shadowRadius: 20,
-      elevation: 12,
-    },
-    modalTitle: {
-      fontSize: 22,
-      fontWeight: 'bold',
-      marginBottom: 12,
-      color: colors.brand,
-    },
-    modalBody: {
-      fontSize: 15,
-      textAlign: 'center',
-      color: colors.textPrimary,
-      marginBottom: 24,
-      lineHeight: 22,
-    },
-    premiumButton: {
-      backgroundColor: colors.brand,
-      paddingVertical: 14,
-      paddingHorizontal: 30,
-      borderRadius: radius.pill,
-      width: '100%',
-    },
-    premiumButtonText: {
-      color: colors.onAccent,
-      fontSize: 17,
-      fontWeight: 'bold',
-      textAlign: 'center',
-    },
-  });

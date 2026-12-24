@@ -1,169 +1,110 @@
-// Mobile theme tokens.
+// Mobile colour tokens.
 //
-// React Native StyleSheet can't read CSS custom properties without an extra
-// library, so this TS module is the runtime source of truth for mobile colors.
-// The TOKEN NAMES here are kept 1-for-1 with the web CSS variables defined in
-// `apps/web/src/app/globals.css` so a future `packages/ui-tokens` can unify
-// both stacks.
+// React Native can't read CSS custom properties, so this module is the source of truth on mobile.
+// Names and values mirror the web tokens in `apps/web/src/app/globals.css` (ground, surface, sunk,
+// line, …), so a colour change should be made in both places.
 //
-// To "reskin" the mobile app, override one of these light/dark entries.
-// `withAlpha()` (theme/tokens.ts) composes brand-with-alpha literals for any
-// case where an alpha variant wasn't pre-materialized.
+// Text pairs that meet WCAG AA (4.5:1) in both themes: ink / mute on ground, surface and sunk;
+// accent on surface and accentSoft; hot on surface and hotSoft; bad on surface and badSoft;
+// actionFg on action; tileInk on tileB and tileC; panelFg on panel.
 
 export interface ThemeColors {
-  // Semantic neutrals (slate scale, light/dark invariant name → different RGB)
-  bgPrimary: string;
-  bgSecondary: string;
-  surfaceElevated: string;
-  textPrimary: string;
-  textSecondary: string;
-  textMuted: string;
-  borderColor: string;
-  overlay: string;
+  // Surfaces
+  ground: string; // screen background
+  surface: string; // cards, headers, tab bar
+  sunk: string; // tracks, tags and quiet tiles inside a card
+  line: string; // card borders and dividers
+  control: string; // borders of inputs and outlined buttons
 
-  // Brand scale (teal default)
-  brand: string; // brand-500
-  brandFaint: string; // brand-500 @ ~10%
-  brandSoft: string; // brand-500 @ ~25%
-  brandStrong: string; // brand-700
+  // Text
+  ink: string;
+  mute: string;
 
-  // Status
-  success: string;
-  successFaint: string; // alpha-hex for borders/hairlines
-  warning: string;
-  warningFaint: string;
-  error: string;
-  errorFaint: string;
-  info: string;
+  // Teal: `action` fills buttons, `accent` is for text, icons and correct answers
+  action: string;
+  actionFg: string;
+  accent: string;
+  accentSoft: string;
 
-  // Premium accent (royal purple) — used by profile/subscription screens
-  premium: string;
-  premiumFaint: string;
+  // Orange: streaks and the timer
+  hot: string;
+  hotSoft: string;
 
-  // Liquid/yellow gold accent — used by subscription hero
-  goldAccent: string;
-  goldAccentFaint: string;
-  goldDeep: string; // #CA8A04 — premium column text, dark mode safe glyph
-  goldDeepFaint: string;
+  // Red: wrong answers, errors and destructive actions
+  bad: string;
+  badSoft: string;
 
-  // Purple accent — "Premium" feature column header on subscription table
-  purpleAccent: string; // #7c3aed — stronger than `premium` (lavender chip)
-  purpleAccentFaint: string;
+  // The stacked tiles from the logo, also used on the podium
+  tileB: string;
+  tileC: string;
+  tileInk: string;
 
-  // Podium medal colors — leaderboard #1/#2/#3 chips.
-  // Theme-invariant: silver/bronze/gold read the same in light and dark.
-  medalGold: string; // #fbbf24
-  medalSilver: string; // #94a3b8
-  medalBronze: string; // #f97316
+  // Deep teal panel (invites, share card)
+  panel: string;
+  panelFg: string;
 
-  // Glass surfaces (white / dark tinted at low alpha)
-  glassBg: string;
-  glassBorder: string;
-
-  // Overlays / scrims
-  scrim: string; // rgba(0,0,0,0.5) — modal backdrop
-  scrimStrong: string; // rgba(0,0,0,0.85) — full-screen dim
-
-  // Text color that sits ON TOP of the brand accent / status colors.
-  // Stays white in both modes by design — these chips/buttons get their
-  // identity from the saturated bg, not from the surrounding theme.
-  onAccent: string;
-  onDark: string; // light text over dark backdrop (header, modal title bar)
-  onLight: string; // dark text over light backdrop
+  // Backdrop behind dialogs
+  scrim: string;
 }
 
 export const lightColors: ThemeColors = {
-  bgPrimary: '#F8FAFC',
-  bgSecondary: '#FFFFFF',
-  surfaceElevated: '#FFFFFF',
-  textPrimary: '#0F172A',
-  textSecondary: '#64748B',
-  textMuted: '#94A3B8',
-  borderColor: '#E2E8F0',
-  overlay: '#020617',
+  ground: '#F1F5F5',
+  surface: '#FFFFFF',
+  sunk: '#E7EDED',
+  line: '#D6DFDE',
+  control: '#7A8A88',
 
-  brand: '#14B8A6', // teal-500
-  brandFaint: '#14B8A61A',
-  brandSoft: '#14B8A640',
-  brandStrong: '#0F766E', // teal-700
+  ink: '#10201F',
+  mute: '#4F605E',
 
-  // Status — tuned for hue separation from teal brand
-  success: '#10B981', // emerald-500 — distinct from teal
-  successFaint: '#10B98126',
-  warning: '#f59e0b',
-  warningFaint: '#f59e0b33',
-  error: '#F43F5E', // rose-500 — premium, warmer than flat red
-  errorFaint: '#F43F5E33',
-  info: '#6366F1', // indigo-500 — avoids teal hue collision
+  action: '#0B6B62',
+  actionFg: '#FFFFFF',
+  accent: '#0B6B62',
+  accentSoft: '#DAEEEB',
 
-  premium: '#a78bfa',
-  premiumFaint: '#a78bfa26',
-  goldAccent: '#fde047',
-  goldAccentFaint: '#fde04726',
-  goldDeep: '#CA8A04',
-  goldDeepFaint: '#CA8A0426',
-  purpleAccent: '#7c3aed',
-  purpleAccentFaint: '#7c3aed26',
+  hot: '#B0380A',
+  hotSoft: '#FDE8DD',
 
-  medalGold: '#fbbf24',
-  medalSilver: '#94a3b8',
-  medalBronze: '#CD7F32', // copper-bronze — correct semantic (was vivid orange)
+  bad: '#B3123F',
+  badSoft: '#FBE4EA',
 
-  glassBg: 'rgba(255, 255, 255, 0.7)',
-  glassBorder: 'rgba(255, 255, 255, 0.5)',
+  tileB: '#FF8A3D',
+  tileC: '#FFC9A8',
+  tileInk: '#2B1003',
 
-  scrim: 'rgba(0, 0, 0, 0.5)',
-  scrimStrong: 'rgba(0, 0, 0, 0.85)',
+  panel: '#0B4F49',
+  panelFg: '#FFFFFF',
 
-  onAccent: '#FFFFFF',
-  onDark: '#F8FAFC',
-  onLight: '#0F172A',
+  scrim: 'rgba(8, 20, 19, 0.55)',
 };
 
 export const darkColors: ThemeColors = {
-  bgPrimary: '#020617',
-  bgSecondary: '#0F172A',
-  surfaceElevated: '#1E293B',
-  textPrimary: '#F8FAFC',
-  textSecondary: '#94A3B8',
-  textMuted: '#64748B',
-  borderColor: '#1E293B',
-  overlay: '#020617',
+  ground: '#0C1616',
+  surface: '#142222',
+  sunk: '#1D2F2E',
+  line: '#2A3E3D',
+  control: '#748C8A',
 
-  brand: '#14B8A6',
-  brandFaint: '#14B8A633',
-  brandSoft: '#14B8A64D',
-  brandStrong: '#0F766E',
+  ink: '#EAF2F1',
+  mute: '#A3B6B4',
 
-  // Status — tuned for hue separation from teal brand
-  success: '#10B981', // emerald-500
-  successFaint: '#10B9814D',
-  warning: '#f59e0b',
-  warningFaint: '#f59e0b4D',
-  error: '#F43F5E', // rose-500
-  errorFaint: '#F43F5E4D',
-  info: '#6366F1', // indigo-500
+  action: '#4FD1BF',
+  actionFg: '#06231F',
+  accent: '#6FDDCD',
+  accentSoft: '#13403B',
 
-  premium: '#a78bfa',
-  premiumFaint: '#a78bfa33',
-  goldAccent: '#fde047',
-  goldAccentFaint: '#fde04733',
-  goldDeep: '#CA8A04',
-  goldDeepFaint: '#CA8A0433',
-  purpleAccent: '#7c3aed',
-  purpleAccentFaint: '#7c3aed33',
+  hot: '#FF9D6B',
+  hotSoft: '#3B2217',
 
-  medalGold: '#fbbf24',
-  medalSilver: '#94a3b8',
-  medalBronze: '#CD7F32', // copper-bronze — correct semantic (was vivid orange)
+  bad: '#FF93A9',
+  badSoft: '#401A25',
 
-  glassBg: 'rgba(15, 23, 42, 0.7)',
-  glassBorder: 'rgba(255, 255, 255, 0.1)',
+  tileB: '#F07A30',
+  tileC: '#F2B48E',
+  tileInk: '#2B1003',
+
+  panel: '#0F3A36',
+  panelFg: '#FFFFFF',
 
   scrim: 'rgba(0, 0, 0, 0.65)',
-  scrimStrong: 'rgba(0, 0, 0, 0.85)',
-
-  onAccent: '#FFFFFF',
-  onDark: '#F8FAFC',
-  onLight: '#F8FAFC',
 };

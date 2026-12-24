@@ -1,12 +1,9 @@
-import React, { useMemo, useState } from 'react';
-import { View, Text, TextInput, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useState } from 'react';
 import { toast } from 'sonner-native';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../context/auth-context';
-import { useTheme } from '../context/ThemeContext';
-import { ThemeColors } from '../theme/colors';
-import { radius } from '../theme/radius';
 import { useConfirm } from '../components/confirm-modal';
+import { Button, Card, Field, Screen, Text } from '../components/ui';
 
 const firebaseMessage = (err: any, fallback: string, t: (k: string) => string) => {
   const code: string | undefined = err?.code;
@@ -18,8 +15,6 @@ const firebaseMessage = (err: any, fallback: string, t: (k: string) => string) =
 
 export default function AccountScreen() {
   const { t } = useTranslation();
-  const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
   const { user, isEmailUser, changePassword, deleteAccount } = useAuth();
   const confirm = useConfirm();
 
@@ -60,50 +55,35 @@ export default function AccountScreen() {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text style={styles.email}>{user?.email}</Text>
-
-      {isEmailUser ? (
-        <View style={styles.card}>
-          <Text accessibilityRole="header" style={styles.header}>
-            {t('account.changePassword')}
+    <Screen form>
+      <Card>
+        <Text variant="h3" header>
+          {t('account.changePassword')}
+        </Text>
+        {isEmailUser ? (
+          <>
+            <Field label={t('account.currentPassword')} secureTextEntry value={current} onChangeText={setCurrent} autoComplete="current-password" />
+            <Field label={t('account.newPassword')} help={t('account.passwordHelp')} secureTextEntry value={next} onChangeText={setNext} autoComplete="new-password" />
+            <Field label={t('account.confirmPassword')} secureTextEntry value={confirmNext} onChangeText={setConfirmNext} autoComplete="new-password" />
+            <Button label={t('account.updatePassword')} onPress={handleChangePassword} busy={saving} disabled={!current || !next} style={{ marginTop: 4 }} />
+          </>
+        ) : (
+          <Text tone="mute">{t('account.socialSignIn')}</Text>
+        )}
+        {user?.email ? (
+          <Text variant="small" tone="mute">
+            {t('account.signedInAs', { email: user.email })}
           </Text>
-          <TextInput accessibilityLabel={t('account.currentPassword')} style={styles.input} placeholder={t('account.currentPassword')} placeholderTextColor={colors.textSecondary} secureTextEntry value={current} onChangeText={setCurrent} autoComplete="current-password" />
-          <TextInput accessibilityLabel={t('account.newPassword')} style={styles.input} placeholder={t('account.newPassword')} placeholderTextColor={colors.textSecondary} secureTextEntry value={next} onChangeText={setNext} autoComplete="new-password" />
-          <TextInput accessibilityLabel={t('account.confirmPassword')} style={styles.input} placeholder={t('account.confirmPassword')} placeholderTextColor={colors.textSecondary} secureTextEntry value={confirmNext} onChangeText={setConfirmNext} autoComplete="new-password" />
-          <TouchableOpacity accessibilityRole="button" style={styles.primary} onPress={handleChangePassword} disabled={saving || !current || !next}>
-            {saving ? <ActivityIndicator color={colors.onAccent} /> : <Text style={styles.primaryText}>{t('account.updatePassword')}</Text>}
-          </TouchableOpacity>
-        </View>
-      ) : (
-        <View style={styles.card}>
-          <Text style={styles.muted}>{t('account.socialSignIn')}</Text>
-        </View>
-      )}
+        ) : null}
+      </Card>
 
-      <View style={[styles.card, styles.dangerCard]}>
-        <Text accessibilityRole="header" style={[styles.header, { color: colors.error }]}>
+      <Card>
+        <Text variant="h3" header>
           {t('account.dangerZone')}
         </Text>
-        <Text style={styles.muted}>{t('account.deleteHelp')}</Text>
-        <TouchableOpacity accessibilityRole="button" style={styles.danger} onPress={handleDelete} disabled={deleting}>
-          {deleting ? <ActivityIndicator color={colors.onAccent} /> : <Text style={styles.primaryText}>{t('account.deleteAccount')}</Text>}
-        </TouchableOpacity>
-      </View>
-    </ScrollView>
+        <Text tone="mute">{t('account.deleteHelp')}</Text>
+        <Button kind="bad" label={t('account.deleteAccount')} onPress={handleDelete} busy={deleting} />
+      </Card>
+    </Screen>
   );
 }
-
-const createStyles = (colors: ThemeColors) =>
-  StyleSheet.create({
-    container: { padding: 20, backgroundColor: colors.bgPrimary, flexGrow: 1, gap: 16 },
-    email: { fontSize: 14, color: colors.textSecondary },
-    card: { backgroundColor: colors.bgSecondary, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.borderColor, padding: 16, gap: 10 },
-    dangerCard: { borderColor: colors.error + '60' },
-    header: { fontSize: 17, fontWeight: '800', color: colors.textPrimary },
-    muted: { fontSize: 13, color: colors.textSecondary, lineHeight: 19 },
-    input: { borderWidth: 1, borderColor: colors.borderColor, borderRadius: radius.md, padding: 12, fontSize: 16, backgroundColor: colors.bgPrimary, color: colors.textPrimary },
-    primary: { backgroundColor: colors.brand, borderRadius: radius.md, paddingVertical: 13, alignItems: 'center', marginTop: 4 },
-    danger: { backgroundColor: colors.error, borderRadius: radius.md, paddingVertical: 13, alignItems: 'center', marginTop: 4 },
-    primaryText: { color: colors.onAccent, fontWeight: '800', fontSize: 15 },
-  });

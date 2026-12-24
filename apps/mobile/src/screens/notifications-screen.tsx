@@ -1,31 +1,19 @@
 import React, { useState } from 'react';
-import { View, Text, FlatList, StyleSheet, ActivityIndicator, TouchableOpacity, RefreshControl } from 'react-native';
+import { FlatList, RefreshControl, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTheme } from '../context/ThemeContext';
-import { ThemeColors } from '../theme/colors';
+import { radius } from '../theme/radius';
 import apiClient from '../api/client';
 import { sendOrQueue } from '../lib/outbox';
-import { notificationTypeIcons, openNotificationTarget } from '../lib/notification-routing';
-import Ionicons from '@expo/vector-icons/Ionicons';
-
-interface UserNotification {
-  id: string;
-  type: string;
-  title: string;
-  body: string;
-  data?: Record<string, any> | null;
-  isRead: boolean;
-  pushDelivered: boolean;
-  emailDelivered: boolean;
-  readAt?: string;
-  createdAt: string;
-}
+import { openNotificationTarget } from '../lib/notification-routing';
+import { Bell, CircleAlert } from '../components/icons';
+import { NotificationRow, type UserNotification } from '../components/notification-row';
+import { Button, EmptyState, SegmentedControl, Skeleton, TextLink, screenContent } from '../components/ui';
 
 export default function NotificationsScreen({ navigation }: any) {
   const { t } = useTranslation();
   const { colors } = useTheme();
-  const styles = React.useMemo(() => createStyles(colors), [colors]);
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [refreshing, setRefreshing] = useState(false);
@@ -33,6 +21,7 @@ export default function NotificationsScreen({ navigation }: any) {
   const {
     data: notifications,
     isLoading,
+    isError,
     refetch,
   } = useQuery<UserNotification[]>({
     queryKey: ['notifications'],
@@ -71,235 +60,71 @@ export default function NotificationsScreen({ navigation }: any) {
     setRefreshing(false);
   };
 
-  const handleMarkAsRead = (id: string) => {
-    markAsReadMutation.mutate(id);
-  };
-
-  const handleMarkAllAsRead = () => {
-    markAllAsReadMutation.mutate();
-  };
-
-  const filteredNotifications = filter === 'unread' ? (notifications || []).filter((n) => !n.isRead) : notifications || [];
-
-  const unreadCount = (notifications || []).filter((n) => !n.isRead).length;
-
-  const renderNotification = ({ item }: { item: UserNotification }) => (
-    <TouchableOpacity
-      accessibilityRole="button"
-      accessibilityLabel={`${!item.isRead ? `${t('notifications.unread')}: ` : ''}${item.title}. ${item.body}`}
-      style={[styles.notificationCard, !item.isRead && styles.unreadCard]}
-      onPress={() => {
-        if (!item.isRead) handleMarkAsRead(item.id);
-        openNotificationTarget(navigation, item.data);
-      }}
-      activeOpacity={0.7}
-    >
-      <View style={styles.notificationRow}>
-        <Text style={styles.typeIcon}>{notificationTypeIcons[item.type] || '🔔'}</Text>
-        <View style={styles.notificationContent}>
-          <View style={styles.titleRow}>
-            <Text style={[styles.title, !item.isRead && styles.unreadTitle]} numberOfLines={1}>
-              {item.title}
-            </Text>
-            {!item.isRead && <View style={styles.unreadDot} />}
-          </View>
-          <Text style={styles.body} numberOfLines={2}>
-            {item.body}
-          </Text>
-          <View style={styles.metadataRow}>
-            <Text style={styles.timestamp}>
-              {new Date(item.createdAt).toLocaleDateString(undefined, {
-                month: 'short',
-                day: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </Text>
-            <View style={styles.deliveryIndicators}>
-              {item.pushDelivered && <Ionicons name="wifi" size={12} color={colors.textSecondary} />}
-              {item.emailDelivered && <Ionicons name="mail" size={12} color={colors.textSecondary} style={{ marginLeft: 4 }} />}
-            </View>
-          </View>
-        </View>
-      </View>
-    </TouchableOpacity>
-  );
+  const all = notifications ?? [];
+  const unreadCount = all.filter((n) => !n.isRead).length;
+  const shown = filter === 'unread' ? all.filter((n) => !n.isRead) : all;
 
   return (
-    <View style={styles.container}>
-      {/* Header with filter tabs and mark all read */}
-      <View style={styles.header}>
-        <View style={styles.filterTabs}>
-          <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: filter === 'all' }} style={[styles.filterTab, filter === 'all' && styles.filterTabActive]} onPress={() => setFilter('all')}>
-            <Text style={[styles.filterTabText, filter === 'all' && styles.filterTabTextActive]}>
-              {t('notifications.all')} ({(notifications || []).length})
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="tab" accessibilityState={{ selected: filter === 'unread' }} style={[styles.filterTab, filter === 'unread' && styles.filterTabActive]} onPress={() => setFilter('unread')}>
-            <Text style={[styles.filterTabText, filter === 'unread' && styles.filterTabTextActive]}>
-              {t('notifications.unread')} ({unreadCount})
-            </Text>
-          </TouchableOpacity>
+    <FlatList
+      style={{ flex: 1, backgroundColor: colors.ground }}
+      contentContainerStyle={[screenContent, { gap: 0 }]}
+      data={shown}
+      keyExtractor={(item) => item.id}
+      renderItem={({ item, index }) => (
+        <View
+          style={{
+            backgroundColor: colors.surface,
+            borderColor: colors.line,
+            borderLeftWidth: 1,
+            borderRightWidth: 1,
+            borderTopWidth: index === 0 ? 1 : 0,
+            borderBottomWidth: index === shown.length - 1 ? 1 : 0,
+            borderTopLeftRadius: index === 0 ? radius.card : 0,
+            borderTopRightRadius: index === 0 ? radius.card : 0,
+            borderBottomLeftRadius: index === shown.length - 1 ? radius.card : 0,
+            borderBottomRightRadius: index === shown.length - 1 ? radius.card : 0,
+            overflow: 'hidden',
+          }}
+        >
+          <NotificationRow
+            first={index === 0}
+            item={item}
+            onPress={() => {
+              if (!item.isRead) markAsReadMutation.mutate(item.id);
+              openNotificationTarget(navigation, item.data);
+            }}
+          />
         </View>
-        {unreadCount > 0 && (
-          <TouchableOpacity accessibilityRole="button" onPress={handleMarkAllAsRead} disabled={markAllAsReadMutation.isPending}>
-            <Text style={styles.markAllRead}>{markAllAsReadMutation.isPending ? t('notifications.markingAll') : t('notifications.markAllRead')}</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {/* Notifications list */}
-      {isLoading ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.brand} />
-          <Text style={styles.loadingText}>{t('notifications.loading')}</Text>
-        </View>
-      ) : filteredNotifications.length === 0 ? (
-        <View style={styles.emptyContainer}>
-          <Ionicons name="notifications-outline" size={64} color={colors.textSecondary} />
-          <Text style={styles.emptyTitle}>{filter === 'unread' ? t('notifications.noUnread') : t('notifications.noNotifications')}</Text>
-          <Text style={styles.emptySubtitle}>{filter === 'unread' ? t('notifications.noUnreadSub') : t('notifications.noNotificationsSub')}</Text>
-        </View>
-      ) : (
-        <FlatList data={filteredNotifications} renderItem={renderNotification} keyExtractor={(item) => item.id} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} colors={[colors.brand]} />} contentContainerStyle={styles.listContent} />
       )}
-    </View>
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} colors={[colors.accent]} />}
+      ListHeaderComponent={
+        <View style={{ gap: 6, marginBottom: 14 }}>
+          <SegmentedControl
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { value: 'all', label: `${t('notifications.all')} (${all.length})` },
+              { value: 'unread', label: `${t('notifications.unread')} (${unreadCount})` },
+            ]}
+          />
+          {unreadCount > 0 && <TextLink chevron={false} label={markAllAsReadMutation.isPending ? t('notifications.markingAll') : t('notifications.markAllRead')} onPress={() => markAllAsReadMutation.mutate()} style={{ alignSelf: 'flex-end' }} />}
+        </View>
+      }
+      ListEmptyComponent={
+        isLoading ? (
+          <View style={{ gap: 12 }}>
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} height={84} />
+            ))}
+          </View>
+        ) : isError ? (
+          <EmptyState icon={CircleAlert} tone="bad" title={t('notifications.loadFailed')}>
+            <Button kind="line" label={t('common.retry')} onPress={() => refetch()} />
+          </EmptyState>
+        ) : (
+          <EmptyState icon={Bell} title={filter === 'unread' ? t('notifications.noUnread') : t('notifications.noNotifications')} body={filter === 'unread' ? t('notifications.noUnreadSub') : t('notifications.noNotificationsSub')} />
+        )
+      }
+    />
   );
 }
-
-const createStyles = (colors: ThemeColors) =>
-  StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: colors.bgPrimary,
-    },
-    header: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingHorizontal: 16,
-      paddingVertical: 12,
-      borderBottomWidth: 1,
-      borderBottomColor: colors.borderColor,
-    },
-    filterTabs: {
-      flexDirection: 'row',
-      gap: 8,
-    },
-    filterTab: {
-      paddingHorizontal: 16,
-      paddingVertical: 8,
-      borderRadius: 20,
-      backgroundColor: colors.bgSecondary,
-    },
-    filterTabActive: {
-      backgroundColor: colors.brand,
-    },
-    filterTabText: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: colors.textSecondary,
-    },
-    filterTabTextActive: {
-      color: colors.onAccent,
-    },
-    markAllRead: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: colors.brand,
-    },
-    loadingContainer: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    loadingText: {
-      marginTop: 16,
-      fontSize: 16,
-      color: colors.textSecondary,
-    },
-    emptyContainer: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: 40,
-    },
-    emptyTitle: {
-      fontSize: 18,
-      fontWeight: '600',
-      color: colors.textPrimary,
-      marginTop: 16,
-    },
-    emptySubtitle: {
-      fontSize: 14,
-      color: colors.textSecondary,
-      marginTop: 8,
-      textAlign: 'center',
-    },
-    listContent: {
-      padding: 16,
-    },
-    notificationCard: {
-      backgroundColor: colors.bgSecondary,
-      borderRadius: 12,
-      padding: 14,
-      marginBottom: 12,
-      borderWidth: 1,
-      borderColor: colors.borderColor,
-    },
-    unreadCard: {
-      backgroundColor: colors.brand + '10',
-      borderColor: colors.brand,
-      borderLeftWidth: 4,
-    },
-    notificationRow: {
-      flexDirection: 'row',
-      gap: 12,
-    },
-    typeIcon: {
-      fontSize: 24,
-    },
-    notificationContent: {
-      flex: 1,
-    },
-    titleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    title: {
-      fontSize: 15,
-      fontWeight: '600',
-      color: colors.textPrimary,
-      flex: 1,
-    },
-    unreadTitle: {
-      fontWeight: '700',
-    },
-    unreadDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-      backgroundColor: colors.brand,
-    },
-    body: {
-      fontSize: 14,
-      color: colors.textSecondary,
-      marginTop: 4,
-      lineHeight: 20,
-    },
-    metadataRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginTop: 8,
-    },
-    timestamp: {
-      fontSize: 12,
-      color: colors.textSecondary,
-    },
-    deliveryIndicators: {
-      flexDirection: 'row',
-      alignItems: 'center',
-    },
-  });

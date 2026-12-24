@@ -1,11 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useTranslation } from 'react-i18next';
-import { useTheme } from '../context/ThemeContext';
-import { ThemeColors } from '../theme/colors';
-import { radius } from '../theme/radius';
 import { getNotificationPermissionStatus, subscribeToPushNotifications } from '../lib/push-notification-service';
+import { Bell } from './icons';
+import { Button, Dialog, IconTile, Text } from './ui';
 
 const ASKED_KEY = '@trivioq/pushPromptShown';
 
@@ -17,8 +15,6 @@ const ASKED_KEY = '@trivioq/pushPromptShown';
  */
 export function PushPrompt() {
   const { t } = useTranslation();
-  const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -40,35 +36,14 @@ export function PushPrompt() {
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={() => close(false)}>
-      <View style={styles.backdrop}>
-        <View style={styles.card} accessibilityViewIsModal>
-          <Text style={styles.emoji}>🔔</Text>
-          <Text accessibilityRole="header" style={styles.title}>
-            {t('pushPrompt.title')}
-          </Text>
-          <Text style={styles.body}>{t('pushPrompt.body')}</Text>
-          <TouchableOpacity accessibilityRole="button" style={styles.primary} activeOpacity={0.8} onPress={() => close(true)}>
-            <Text style={styles.primaryText}>{t('pushPrompt.enable')}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="button" style={styles.secondary} onPress={() => close(false)}>
-            <Text style={styles.secondaryText}>{t('pushPrompt.notNow')}</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </Modal>
+    <Dialog visible={visible} onClose={() => close(false)}>
+      <IconTile icon={Bell} tone="tileB" size={52} />
+      <Text variant="h2" header>
+        {t('pushPrompt.title')}
+      </Text>
+      <Text tone="mute">{t('pushPrompt.body')}</Text>
+      <Button label={t('pushPrompt.enable')} onPress={() => close(true)} style={{ marginTop: 8 }} />
+      <Button kind="plain" label={t('pushPrompt.notNow')} onPress={() => close(false)} />
+    </Dialog>
   );
 }
-
-const createStyles = (colors: ThemeColors) =>
-  StyleSheet.create({
-    backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', alignItems: 'center', justifyContent: 'center', padding: 24 },
-    card: { alignSelf: 'stretch', backgroundColor: colors.bgPrimary, borderRadius: radius.lg, padding: 24, alignItems: 'center' },
-    emoji: { fontSize: 44, marginBottom: 8 },
-    title: { fontSize: 22, fontWeight: '800', color: colors.textPrimary, textAlign: 'center' },
-    body: { fontSize: 14, color: colors.textSecondary, textAlign: 'center', marginTop: 10, lineHeight: 20 },
-    primary: { alignSelf: 'stretch', alignItems: 'center', backgroundColor: colors.brand, borderRadius: radius.md, paddingVertical: 14, marginTop: 22 },
-    primaryText: { color: colors.onAccent, fontWeight: '800', fontSize: 16 },
-    secondary: { paddingVertical: 12, marginTop: 6 },
-    secondaryText: { color: colors.textSecondary, fontWeight: '600', fontSize: 15 },
-  });

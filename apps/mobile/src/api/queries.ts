@@ -56,7 +56,6 @@ export const queryKeys = {
   mistakes: ['mistakes'] as const,
   referrals: ['referrals'] as const,
   notificationsUnread: ['notifications-unread'] as const,
-  stats: ['publicStats'] as const,
 };
 
 export const api = {
@@ -88,8 +87,6 @@ export const api = {
   // Queued by the outbox when offline (resolves with undefined); the optimistic cache update in the caller stands.
   updateNotificationPrefs: async (prefs: Partial<NotificationPreferences>) => (await sendOrQueue<{ preferences: NotificationPreferences }>({ method: 'put', url: '/v1/notifications/preferences', data: prefs })).data?.preferences,
   completeOnboarding: async (body: { categoryNames: string[]; activeWindowStart: string; activeWindowEnd: string; acceptTrial: true }) => (await apiClient.post('/v1/onboarding/complete', body)).data,
-  // Public, unauthenticated.
-  stats: async () => (await apiClient.get<{ activeLearners: number; questionsAnswered: number; activeCategories: number }>('/v1/stats')).data,
 };
 
 /** The signed-in user's API profile (DB id, not the Firebase uid). */

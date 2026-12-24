@@ -1,16 +1,15 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Modal, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner-native';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/auth-context';
 import { radius } from '../theme/radius';
-import { api, queryKeys } from '../api/queries';
+import { Button, Dialog, Field, Text } from './ui';
 
 /** Google "G" logo per brand guidelines */
-export function GoogleG() {
+function GoogleG() {
   return (
     <Svg width={20} height={20} viewBox="0 0 48 48">
       <Path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
@@ -21,21 +20,43 @@ export function GoogleG() {
   );
 }
 
-const compact = (n: number) => `${new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(n)}+`;
-
-/** "Join 1.2K+ learners · 50K+ questions answered" from the public /v1/stats. */
-export function SocialProof() {
+/** "Continue with Google" plus the "or" divider that separates it from the email form. */
+export function GoogleButton({ onPress, disabled }: { onPress: () => void; disabled?: boolean }) {
   const { t } = useTranslation();
   const { colors } = useTheme();
-  const { data } = useQuery({ queryKey: queryKeys.stats, queryFn: api.stats, staleTime: 60 * 60_000, retry: false });
-  if (!data || data.activeLearners === 0) return null;
-  return <Text style={{ textAlign: 'center', color: colors.textSecondary, fontSize: 13, marginTop: 8 }}>{t('auth.socialProof', { learners: compact(data.activeLearners), answered: compact(data.questionsAnswered) })}</Text>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t('auth.googleButton')}
+      accessibilityState={{ disabled: !!disabled }}
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => ({ minHeight: 50, borderRadius: radius.control, borderWidth: 1, borderColor: colors.control, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, opacity: pressed || disabled ? 0.7 : 1 })}
+    >
+      <GoogleG />
+      <Text variant="strong">{t('auth.googleButton')}</Text>
+    </Pressable>
+  );
+}
+
+export function OrDivider() {
+  const { t } = useTranslation();
+  const { colors } = useTheme();
+  const line = { flex: 1, height: 1, backgroundColor: colors.line };
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <View style={line} />
+      <Text variant="small" tone="mute">
+        {t('auth.orDivider')}
+      </Text>
+      <View style={line} />
+    </View>
+  );
 }
 
 /** Email prompt that sends a Firebase password-reset email. */
 export function ForgotPasswordModal({ visible, initialEmail, onClose }: { visible: boolean; initialEmail: string; onClose: () => void }) {
   const { t } = useTranslation();
-  const { colors } = useTheme();
   const { sendPasswordReset } = useAuth();
   const [email, setEmail] = useState(initialEmail);
   const [sending, setSending] = useState(false);
@@ -59,32 +80,14 @@ export function ForgotPasswordModal({ visible, initialEmail, onClose }: { visibl
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} onShow={() => setEmail(initialEmail)}>
-      <View style={{ flex: 1, backgroundColor: colors.scrim, justifyContent: 'center', padding: 24 }}>
-        <View style={{ backgroundColor: colors.bgSecondary, borderRadius: radius.xl, padding: 22 }}>
-          <Text accessibilityRole="header" style={{ fontSize: 20, fontWeight: '800', color: colors.textPrimary }}>
-            {t('auth.forgotPasswordTitle')}
-          </Text>
-          <Text style={{ fontSize: 14, color: colors.textSecondary, marginTop: 6, marginBottom: 14 }}>{t('auth.forgotPasswordBody')}</Text>
-          <TextInput
-            accessibilityLabel={t('auth.emailLabel')}
-            value={email}
-            onChangeText={setEmail}
-            placeholder={t('auth.emailPlaceholder')}
-            placeholderTextColor={colors.textSecondary}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            autoComplete="email"
-            style={{ borderWidth: 1, borderColor: colors.borderColor, borderRadius: radius.md, padding: 12, fontSize: 16, color: colors.textPrimary, backgroundColor: colors.bgPrimary }}
-          />
-          <TouchableOpacity accessibilityRole="button" onPress={handleSend} disabled={sending} style={{ marginTop: 16, backgroundColor: colors.brand, borderRadius: radius.md, paddingVertical: 13, alignItems: 'center' }}>
-            {sending ? <ActivityIndicator color={colors.onAccent} /> : <Text style={{ color: colors.onAccent, fontWeight: '800', fontSize: 15 }}>{t('auth.sendResetLink')}</Text>}
-          </TouchableOpacity>
-          <TouchableOpacity accessibilityRole="button" onPress={onClose} style={{ marginTop: 10, alignItems: 'center', paddingVertical: 8 }}>
-            <Text style={{ color: colors.textSecondary, fontWeight: '600' }}>{t('common.cancel')}</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </Modal>
+    <Dialog visible={visible} onClose={onClose} onShow={() => setEmail(initialEmail)}>
+      <Text variant="h2" header>
+        {t('auth.forgotPasswordTitle')}
+      </Text>
+      <Text tone="mute">{t('auth.forgotPasswordBody')}</Text>
+      <Field label={t('auth.emailLabel')} value={email} onChangeText={setEmail} placeholder={t('auth.emailPlaceholder')} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
+      <Button label={t('auth.sendResetLink')} onPress={handleSend} busy={sending} style={{ marginTop: 8 }} />
+      <Button kind="plain" label={t('common.cancel')} onPress={onClose} />
+    </Dialog>
   );
 }

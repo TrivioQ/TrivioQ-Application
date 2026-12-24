@@ -1,19 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/auth-context';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner-native';
-import { useTheme } from '../context/ThemeContext';
-import { ThemeColors } from '../theme/colors';
-import { GoogleG, SocialProof } from '../components/auth-extras';
+import { GoogleButton, OrDivider } from '../components/auth-extras';
 import { LegalLinks } from '../components/legal-links';
+import { Logo } from '../components/logo';
+import { Button, Field, InlineLink, Screen, Text } from '../components/ui';
 import { getPendingReferral } from '../lib/referral';
 
 export default function SignupScreen({ onNavigateToLogin }: { onNavigateToLogin: () => void }) {
   const { t } = useTranslation();
   const { registerWithEmail, signInWithGoogle } = useAuth();
-  const { colors } = useTheme();
-  const styles = React.useMemo(() => createStyles(colors), [colors]);
+  const insets = useSafeAreaInsets();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -89,168 +89,31 @@ export default function SignupScreen({ onNavigateToLogin }: { onNavigateToLogin:
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
-        <View style={styles.header}>
-          <Text style={styles.logoText}>
-            Trivio<Text style={styles.logoAccent}>Q</Text>
-          </Text>
-          <Text style={styles.subtitle}>{t('auth.signupSubtitle')}</Text>
-          <SocialProof />
-        </View>
+    <Screen form contentContainerStyle={{ paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24, maxWidth: 480, gap: 24 }}>
+      <Logo />
+      <View style={{ gap: 4 }}>
+        <Text variant="h1" header>
+          {t('auth.signupTitle')}
+        </Text>
+        <Text tone="mute">
+          {t('auth.hasAccount')} <InlineLink onPress={onNavigateToLogin}>{t('auth.signInLink')}</InlineLink>
+        </Text>
+      </View>
 
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('auth.googleButton')} style={styles.googleButton} onPress={handleGoogle} disabled={isPending} activeOpacity={0.8}>
-          <GoogleG />
-          <Text style={styles.googleButtonText}>{t('auth.googleButton')}</Text>
-        </TouchableOpacity>
-        <Text style={styles.orText}>{t('auth.orDivider')}</Text>
+      <GoogleButton onPress={handleGoogle} disabled={isPending} />
+      <OrDivider />
 
-        <View style={styles.form}>
-          <Text style={styles.label}>{t('auth.displayNameLabel')}</Text>
-          <TextInput accessibilityLabel={t('auth.displayNameLabel')} style={styles.input} placeholder={t('auth.displayNamePlaceholder')} placeholderTextColor={colors.textSecondary} value={displayName} onChangeText={setDisplayName} />
+      <View style={{ gap: 16 }}>
+        <Field label={t('auth.displayNameLabel')} autoComplete="name" value={displayName} onChangeText={setDisplayName} />
+        <Field label={t('auth.usernameLabel')} help={t('auth.usernamePlaceholder')} value={username} onChangeText={(v) => setUsername(v.toLowerCase())} autoCapitalize="none" autoCorrect={false} autoComplete="username-new" />
+        <Field label={t('auth.emailLabel')} value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" autoComplete="email" />
+        <Field label={t('auth.passwordLabel')} help={t('auth.passwordHelp')} value={password} onChangeText={setPassword} secureTextEntry autoComplete="new-password" />
+        <Field label={t('auth.dateOfBirthLabel')} help={t('auth.dateOfBirthHint')} placeholder={t('auth.dateOfBirthPlaceholder')} value={dateOfBirth} onChangeText={setDateOfBirth} keyboardType="numbers-and-punctuation" maxLength={10} />
+        <Field label={t('auth.referralCodeLabel')} value={referralCode} onChangeText={setReferralCode} autoCapitalize="none" autoCorrect={false} />
+        <Button label={t('auth.createButton')} onPress={handleSignup} busy={isPending} />
+      </View>
 
-          <Text style={styles.label}>{t('auth.usernameLabel')}</Text>
-          <TextInput accessibilityLabel={t('auth.usernameLabel')} style={styles.input} placeholder={t('auth.usernamePlaceholder')} placeholderTextColor={colors.textSecondary} value={username} onChangeText={(v) => setUsername(v.toLowerCase())} autoCapitalize="none" />
-
-          <Text style={styles.label}>{t('auth.emailLabel')}</Text>
-          <TextInput accessibilityLabel={t('auth.emailLabel')} style={styles.input} placeholder={t('auth.emailPlaceholder')} placeholderTextColor={colors.textSecondary} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
-
-          <Text style={styles.label}>{t('auth.passwordLabel')}</Text>
-          <TextInput accessibilityLabel={t('auth.passwordLabel')} style={styles.input} placeholder={t('auth.passwordPlaceholder')} placeholderTextColor={colors.textSecondary} value={password} onChangeText={setPassword} secureTextEntry />
-
-          <Text style={styles.label}>{t('auth.dateOfBirthLabel')}</Text>
-          <TextInput accessibilityLabel={t('auth.dateOfBirthLabel')} style={styles.input} placeholder={t('auth.dateOfBirthPlaceholder')} placeholderTextColor={colors.textSecondary} value={dateOfBirth} onChangeText={setDateOfBirth} keyboardType="numbers-and-punctuation" maxLength={10} />
-          <Text style={styles.hint}>{t('auth.dateOfBirthHint')}</Text>
-
-          <Text style={styles.label}>{t('auth.referralCodeLabel')}</Text>
-          <TextInput accessibilityLabel={t('auth.referralCodeLabel')} style={styles.input} placeholder={t('auth.referralCodePlaceholder')} placeholderTextColor={colors.textSecondary} value={referralCode} onChangeText={setReferralCode} autoCapitalize="none" />
-
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('auth.createButton')} style={styles.signupButton} onPress={handleSignup} disabled={isPending} activeOpacity={0.8}>
-            {isPending ? <ActivityIndicator color={colors.bgPrimary} /> : <Text style={styles.signupButtonText}>{t('auth.createButton')}</Text>}
-          </TouchableOpacity>
-          <LegalLinks />
-        </View>
-
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>
-            {t('auth.hasAccount')}{' '}
-            <Text accessibilityRole="link" style={styles.footerLink} onPress={onNavigateToLogin}>
-              {t('auth.signInLink')}
-            </Text>
-          </Text>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      <LegalLinks />
+    </Screen>
   );
 }
-
-const createStyles = (colors: ThemeColors) =>
-  StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: colors.bgPrimary,
-    },
-    scrollContent: {
-      flexGrow: 1,
-      justifyContent: 'center',
-      padding: 24,
-    },
-    header: {
-      alignItems: 'center',
-      marginBottom: 24,
-    },
-    googleButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 10,
-      borderWidth: 1,
-      borderColor: colors.borderColor,
-      backgroundColor: colors.bgSecondary,
-      borderRadius: 12,
-      paddingVertical: 14,
-    },
-    googleButtonText: {
-      fontSize: 15,
-      fontWeight: '700',
-      color: colors.textPrimary,
-    },
-    orText: {
-      textAlign: 'center',
-      color: colors.textSecondary,
-      fontSize: 12,
-      fontWeight: '700',
-      marginVertical: 16,
-    },
-    logoText: {
-      fontSize: 42,
-      fontWeight: '900',
-      color: colors.textPrimary,
-      letterSpacing: -1,
-    },
-    logoAccent: {
-      color: colors.brand,
-    },
-    subtitle: {
-      fontSize: 16,
-      color: colors.textSecondary,
-      marginTop: 8,
-      fontWeight: '500',
-    },
-    form: {
-      width: '100%',
-    },
-    label: {
-      fontSize: 14,
-      fontWeight: '600',
-      color: colors.textPrimary,
-      marginBottom: 8,
-      marginLeft: 4,
-    },
-    input: {
-      backgroundColor: colors.bgSecondary,
-      borderRadius: 12,
-      padding: 16,
-      color: colors.textPrimary,
-      fontSize: 16,
-      marginBottom: 20,
-      borderWidth: 1,
-      borderColor: colors.borderColor,
-    },
-    hint: {
-      fontSize: 12,
-      color: colors.textSecondary,
-      marginTop: -16,
-      marginBottom: 20,
-      marginLeft: 4,
-    },
-    signupButton: {
-      backgroundColor: colors.brand,
-      borderRadius: 12,
-      padding: 16,
-      alignItems: 'center',
-      marginTop: 8,
-      shadowColor: colors.brand,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.3,
-      shadowRadius: 8,
-      elevation: 4,
-    },
-    signupButtonText: {
-      color: colors.onAccent,
-      fontSize: 16,
-      fontWeight: '700',
-    },
-    footer: {
-      marginTop: 40,
-      alignItems: 'center',
-    },
-    footerText: {
-      color: colors.textSecondary,
-      fontSize: 14,
-    },
-    footerLink: {
-      color: colors.brand,
-      fontWeight: '700',
-    },
-  });

@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { View, Text, LayoutChangeEvent } from 'react-native';
+import { View, LayoutChangeEvent } from 'react-native';
 import Svg, { Rect, Line, Text as SvgText } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '../context/ThemeContext';
+import { fonts } from '../theme/fonts';
 import type { ScorePeriod } from '../api/queries';
+import { Text } from './ui';
 
 const CHART_HEIGHT = 160;
-const AXIS_GUTTER = 18;
+const AXIS_GUTTER = 22;
 const MAX_BARS = 8;
 
 function formatLabel(iso: string, mode: 'weekly' | 'monthly', locale: string) {
@@ -27,8 +29,10 @@ export function ScoreTrendChart({ data, mode }: { data: ScorePeriod[]; mode: 'we
 
   if (sorted.length === 0) {
     return (
-      <View style={{ height: CHART_HEIGHT, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color: colors.textSecondary, fontSize: 13 }}>{t('home.chartNoData')}</Text>
+      <View style={{ height: 96, alignItems: 'center', justifyContent: 'center' }}>
+        <Text variant="small" tone="mute" center>
+          {t('home.chartNoData')}
+        </Text>
       </View>
     );
   }
@@ -44,16 +48,16 @@ export function ScoreTrendChart({ data, mode }: { data: ScorePeriod[]; mode: 'we
       <View onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)} accessible accessibilityLabel={`${t(mode === 'weekly' ? 'home.weeklyTrend' : 'home.monthlyTrend')}. ${summary}`} style={{ height: CHART_HEIGHT }}>
         {width > 0 && (
           <Svg width={width} height={CHART_HEIGHT}>
-            <Line x1={0} x2={width} y1={plotHeight} y2={plotHeight} stroke={colors.borderColor} strokeWidth={1} />
+            <Line x1={0} x2={width} y1={plotHeight} y2={plotHeight} stroke={colors.line} strokeWidth={1} />
             {sorted.map((p, i) => {
               const x = i * slot + (slot - barWidth) / 2;
-              const baseH = (p.baseScore / max) * (plotHeight - 4);
-              const bonusH = (p.bonusScore / max) * (plotHeight - 4);
+              const baseH = (p.baseScore / max) * (plotHeight - 6);
+              const bonusH = (p.bonusScore / max) * (plotHeight - 6);
               return (
                 <React.Fragment key={p.id}>
-                  <Rect x={x} y={plotHeight - baseH} width={barWidth} height={baseH} rx={3} fill={colors.brand} />
-                  {bonusH > 0 && <Rect x={x} y={plotHeight - baseH - bonusH} width={barWidth} height={bonusH} rx={3} fill={colors.goldAccent} />}
-                  <SvgText x={x + barWidth / 2} y={CHART_HEIGHT - 4} fontSize={9} fill={colors.textSecondary} textAnchor="middle">
+                  <Rect x={x} y={plotHeight - baseH} width={barWidth} height={baseH} rx={4} fill={colors.action} />
+                  {bonusH > 0 && <Rect x={x} y={plotHeight - baseH - bonusH - 2} width={barWidth} height={bonusH} rx={4} fill={colors.tileB} />}
+                  <SvgText x={x + barWidth / 2} y={CHART_HEIGHT - 4} fontSize={12} fontFamily={fonts.medium} fill={colors.mute} textAnchor="middle">
                     {formatLabel(p.periodStart, mode, i18n.language)}
                   </SvgText>
                 </React.Fragment>
@@ -62,20 +66,21 @@ export function ScoreTrendChart({ data, mode }: { data: ScorePeriod[]; mode: 'we
           </Svg>
         )}
       </View>
-      <View style={{ flexDirection: 'row', gap: 14, marginTop: 6 }}>
-        <Legend color={colors.brand} label={t('home.chartBase')} />
-        <Legend color={colors.goldAccent} label={t('home.chartBonus')} />
+      <View style={{ flexDirection: 'row', gap: 14, marginTop: 10 }}>
+        <Legend color={colors.action} label={t('home.chartBase')} />
+        <Legend color={colors.tileB} label={t('home.chartBonus')} />
       </View>
     </View>
   );
 }
 
 function Legend({ color, label }: { color: string; label: string }) {
-  const { colors } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-      <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: color }} />
-      <Text style={{ fontSize: 11, color: colors.textSecondary }}>{label}</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      <View style={{ width: 11, height: 11, borderRadius: 3, backgroundColor: color }} />
+      <Text variant="caption" tone="mute">
+        {label}
+      </Text>
     </View>
   );
 }

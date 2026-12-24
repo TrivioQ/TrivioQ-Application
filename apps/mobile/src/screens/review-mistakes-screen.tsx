@@ -1,15 +1,16 @@
-import React, { useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { toast } from 'sonner-native';
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import type { PracticeResult } from '@trivioq/shared-types';
 import { useTheme } from '../context/ThemeContext';
-import { ThemeColors } from '../theme/colors';
 import { radius } from '../theme/radius';
 import { api, queryKeys } from '../api/queries';
 import { MarkdownText } from '../components/markdown-text';
-import { SkeletonList } from '../components/ui';
+import { Check, CircleAlert, Star } from '../components/icons';
+import { Button, Card, EmptyState, OptionButton, Screen, SkeletonList, Tag, Text, type OptionState } from '../components/ui';
 
 /**
  * Re-quiz past incorrect answers. Purely for learning: the API awards no points
@@ -18,7 +19,6 @@ import { SkeletonList } from '../components/ui';
 export default function ReviewMistakesScreen({ navigation }: any) {
   const { t } = useTranslation();
   const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
   const [index, setIndex] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [result, setResult] = useState<PracticeResult | null>(null);
@@ -33,57 +33,52 @@ export default function ReviewMistakesScreen({ navigation }: any) {
       if (r.isCorrect) setScore((s) => s + 1);
       Haptics.notificationAsync(r.isCorrect ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error);
     },
+    onError: () => {
+      setSelected(null);
+      toast.error(t('review.checkFailed'));
+    },
   });
 
   if (isLoading) return <SkeletonList count={3} itemHeight={120} />;
 
   if (error) {
     return (
-      <View style={styles.centered}>
-        <Text style={styles.muted}>{t('review.error')}</Text>
-        <TouchableOpacity accessibilityRole="button" style={styles.primary} onPress={() => refetch()}>
-          <Text style={styles.primaryText}>{t('common.retry')}</Text>
-        </TouchableOpacity>
-      </View>
+      <Screen>
+        <EmptyState icon={CircleAlert} tone="bad" title={t('review.error')}>
+          <Button kind="line" label={t('common.retry')} onPress={() => refetch()} />
+        </EmptyState>
+      </Screen>
     );
   }
 
   if (!questions || questions.length === 0) {
     return (
-      <View style={styles.centered}>
-        <Text style={{ fontSize: 56 }}>🎉</Text>
-        <Text style={styles.title}>{t('review.emptyTitle')}</Text>
-        <Text style={styles.muted}>{t('review.emptyBody')}</Text>
-      </View>
+      <Screen>
+        <EmptyState icon={Check} title={t('review.emptyTitle')} body={t('review.emptyBody')}>
+          <Button kind="line" label={t('review.back')} onPress={() => navigation.goBack()} />
+        </EmptyState>
+      </Screen>
     );
   }
 
   const done = index >= questions.length;
   if (done) {
     return (
-      <View style={styles.centered}>
-        <Text style={{ fontSize: 56 }}>🧠</Text>
-        <Text accessibilityRole="header" style={styles.title}>
-          {t('review.doneTitle')}
-        </Text>
-        <Text style={styles.muted}>{t('review.doneBody', { score, total: questions.length })}</Text>
-        <TouchableOpacity
-          accessibilityRole="button"
-          style={styles.primary}
-          onPress={() => {
-            setIndex(0);
-            setScore(0);
-            setSelected(null);
-            setResult(null);
-            refetch();
-          }}
-        >
-          <Text style={styles.primaryText}>{t('review.again')}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" style={styles.secondary} onPress={() => navigation.goBack()}>
-          <Text style={styles.secondaryText}>{t('review.back')}</Text>
-        </TouchableOpacity>
-      </View>
+      <Screen>
+        <EmptyState icon={Star} title={t('review.doneTitle')} body={t('review.doneBody', { score, total: questions.length })}>
+          <Button
+            label={t('review.again')}
+            onPress={() => {
+              setIndex(0);
+              setScore(0);
+              setSelected(null);
+              setResult(null);
+              refetch();
+            }}
+          />
+          <Button kind="line" label={t('review.back')} onPress={() => navigation.goBack()} />
+        </EmptyState>
+      </Screen>
     );
   }
 
@@ -101,77 +96,56 @@ export default function ReviewMistakesScreen({ navigation }: any) {
     setResult(null);
   };
 
+  const optionState = (i: number): OptionState => {
+    if (!result) return i === selected ? 'selected' : 'idle';
+    return i === result.correctOptionIndex ? 'correct' : i === selected ? 'wrong' : 'dim';
+  };
+
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text accessibilityLiveRegion="polite" style={styles.progress}>
-        {t('review.progress', { current: index + 1, total: questions.length })} · {t('review.noPoints')}
-      </Text>
-      <View style={styles.badges}>
-        <Text style={styles.badge}>{q.difficulty.toUpperCase()}</Text>
-        <Text style={styles.badge}>{q.category}</Text>
+    <Screen>
+      <View style={{ gap: 8 }}>
+        <Text variant="smallStrong" accessibilityLiveRegion="polite">
+          {t('review.progress', { current: index + 1, total: questions.length })}
+        </Text>
+        <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ height: 6, borderRadius: radius.full, backgroundColor: colors.sunk, overflow: 'hidden' }}>
+          <View style={{ height: '100%', width: `${((index + (result ? 1 : 0)) / questions.length) * 100}%`, borderRadius: radius.full, backgroundColor: colors.action }} />
+        </View>
+        <Text variant="small" tone="mute">
+          {t('review.noPoints')}
+        </Text>
       </View>
 
-      <View style={styles.questionCard}>
-        <MarkdownText>{q.questionText}</MarkdownText>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        <Tag label={q.category} />
+        <Tag label={t(`common.${q.difficulty.toLowerCase()}`)} />
       </View>
 
-      {q.options.map((o, i) => {
-        const isCorrect = result && i === result.correctOptionIndex;
-        const isWrong = result && i === selected && !result.isCorrect;
-        return (
-          <TouchableOpacity
-            key={o.id}
-            accessibilityRole="button"
-            accessibilityLabel={`${t('drop.optionLabel', { n: i + 1 })}: ${o.text}${isCorrect ? `, ${t('drop.correctOption')}` : isWrong ? `, ${t('drop.yourWrongOption')}` : ''}`}
-            disabled={!!result || check.isPending}
-            onPress={() => choose(i)}
-            style={[styles.option, isCorrect && styles.optionCorrect, isWrong && styles.optionWrong, result && !isCorrect && !isWrong && { opacity: 0.5 }]}
-          >
-            {(isCorrect || isWrong) && <Text style={styles.marker}>{isCorrect ? '✓' : '✗'}</Text>}
-            <View style={{ flex: 1 }}>
-              <MarkdownText scale={0.9}>{o.text}</MarkdownText>
-            </View>
-          </TouchableOpacity>
-        );
-      })}
+      <MarkdownText display>{q.questionText}</MarkdownText>
 
-      {check.isPending && <ActivityIndicator color={colors.brand} style={{ marginTop: 12 }} />}
+      <View style={{ gap: 10 }}>
+        {q.options.map((o, i) => {
+          const state = optionState(i);
+          return (
+            <OptionButton key={o.id} index={i} state={state} correctLabel={t('drop.correctLabel')} wrongLabel={t('drop.yourAnswerLabel')} accessibilityLabel={`${t('drop.optionLabel', { n: i + 1 })}: ${o.text}${state === 'correct' ? `, ${t('drop.correctOption')}` : state === 'wrong' ? `, ${t('drop.yourWrongOption')}` : ''}`} disabled={!!result || check.isPending} onPress={() => choose(i)}>
+              <MarkdownText option color={state === 'dim' ? colors.mute : colors.ink}>
+                {o.text}
+              </MarkdownText>
+            </OptionButton>
+          );
+        })}
+      </View>
+
+      {check.isPending && <ActivityIndicator color={colors.accent} />}
 
       {result && (
-        <View accessibilityLiveRegion="polite" style={styles.resultCard}>
-          <Text style={[styles.resultTitle, { color: result.isCorrect ? colors.success : colors.error }]}>{result.isCorrect ? t('review.correct') : t('review.incorrect')}</Text>
-          {result.explanation ? (
-            <MarkdownText color={colors.textSecondary} scale={0.9}>
-              {result.explanation}
-            </MarkdownText>
-          ) : null}
-          <TouchableOpacity accessibilityRole="button" style={styles.primary} onPress={next}>
-            <Text style={styles.primaryText}>{index + 1 < questions.length ? t('review.next') : t('review.finish')}</Text>
-          </TouchableOpacity>
-        </View>
+        <Card accessibilityLiveRegion="polite">
+          <Text variant="h2" header tone={result.isCorrect ? 'accent' : 'bad'}>
+            {result.isCorrect ? t('review.correct') : t('review.incorrect')}
+          </Text>
+          {result.explanation ? <MarkdownText color={colors.mute}>{result.explanation}</MarkdownText> : null}
+          <Button label={index + 1 < questions.length ? t('review.next') : t('review.finish')} onPress={next} style={{ marginTop: 4 }} />
+        </Card>
       )}
-    </ScrollView>
+    </Screen>
   );
 }
-
-const createStyles = (colors: ThemeColors) =>
-  StyleSheet.create({
-    container: { padding: 20, backgroundColor: colors.bgPrimary, flexGrow: 1 },
-    centered: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: colors.bgPrimary },
-    title: { fontSize: 22, fontWeight: '800', color: colors.textPrimary, marginTop: 12, textAlign: 'center' },
-    muted: { fontSize: 15, color: colors.textSecondary, marginTop: 8, textAlign: 'center' },
-    progress: { fontSize: 13, color: colors.textSecondary, marginBottom: 10 },
-    badges: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-    badge: { fontSize: 11, fontWeight: '700', color: colors.textSecondary, backgroundColor: colors.borderColor, paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.full, overflow: 'hidden' },
-    questionCard: { backgroundColor: colors.bgSecondary, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.borderColor, padding: 16, marginBottom: 16 },
-    option: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.bgSecondary, borderWidth: 1, borderColor: colors.borderColor, borderRadius: radius.md, padding: 14, marginBottom: 10 },
-    optionCorrect: { borderColor: colors.success, backgroundColor: colors.success + '22' },
-    optionWrong: { borderColor: colors.error, backgroundColor: colors.error + '22' },
-    marker: { fontSize: 18, fontWeight: '900', color: colors.textPrimary, marginRight: 8 },
-    resultCard: { marginTop: 12, backgroundColor: colors.bgSecondary, borderRadius: radius.lg, padding: 16, borderWidth: 1, borderColor: colors.borderColor },
-    resultTitle: { fontSize: 18, fontWeight: '800', marginBottom: 8 },
-    primary: { marginTop: 16, backgroundColor: colors.brand, borderRadius: radius.md, paddingVertical: 13, paddingHorizontal: 28, alignItems: 'center' },
-    primaryText: { color: colors.onAccent, fontWeight: '800', fontSize: 15 },
-    secondary: { marginTop: 10, paddingVertical: 10 },
-    secondaryText: { color: colors.textSecondary, fontWeight: '600' },
-  });

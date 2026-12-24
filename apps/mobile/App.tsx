@@ -12,7 +12,7 @@ Sentry.init({
   tracesSampleRate: 0, // errors only; performance tracing would cost event quota for little value here
 });
 
-import React from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { AppState, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { QueryClient, focusManager, onlineManager } from '@tanstack/react-query';
@@ -20,12 +20,19 @@ import { PersistQueryClientProvider, type PersistedClient } from '@tanstack/reac
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
-import { NavigationContainer, LinkingOptions } from '@react-navigation/native';
+import { DarkTheme as NavDarkTheme, DefaultTheme, NavigationContainer, type LinkingOptions, type Theme as NavTheme } from '@react-navigation/native';
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
+import { useFonts } from 'expo-font';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
+import { StatusBar } from 'expo-status-bar';
+import * as SystemUI from 'expo-system-ui';
 import './src/i18n';
 
 import { AuthProvider } from './src/context/auth-context';
+import { ThemeProvider, useTheme } from './src/context/ThemeContext';
+import { fontFiles, fonts } from './src/theme/fonts';
+import { radius } from './src/theme/radius';
 import { env } from './src/config/env';
 import { captureReferralFromUrl } from './src/lib/referral';
 import { AppNavigator, RootStackParamList } from './src/navigation/app-navigator';
@@ -76,7 +83,7 @@ function scrubClient(client: PersistedClient): string {
 }
 
 const persister = createAsyncStoragePersister({ storage: AsyncStorage, key: 'trivioq-query-cache', serialize: scrubClient });
-const NEVER_PERSIST = new Set(['activeDrop', 'userSearch', 'publicStats']);
+const NEVER_PERSIST = new Set(['activeDrop', 'userSearch']);
 
 const prefix = Linking.createURL('/');
 
@@ -95,6 +102,7 @@ const linking: LinkingOptions<RootStackParamList> = {
       Main: {
         screens: {
           Home: {
+            initialRouteName: 'HomeDashboard', // so a link to an inner screen still has a way back
             screens: {
               HomeDashboard: 'home',
               DropActive: 'drop/:dropId',
@@ -103,6 +111,7 @@ const linking: LinkingOptions<RootStackParamList> = {
           },
           Leaderboard: 'leaderboard',
           History: {
+            initialRouteName: 'HistoryHome', // so a link to an inner screen still has a way back
             screens: {
               HistoryHome: 'history',
               ReviewMistakes: 'review',
@@ -110,6 +119,7 @@ const linking: LinkingOptions<RootStackParamList> = {
           },
           Friends: 'friends',
           Profile: {
+            initialRouteName: 'ProfileHome', // so a link to an inner screen still has a way back
             screens: {
               ProfileHome: 'profile',
               Preferences: 'preferences',
@@ -165,43 +175,83 @@ function urlForNotificationData(data: Record<string, any> | undefined): string |
   return null;
 }
 
-import { ThemeProvider, useTheme } from './src/context/ThemeContext';
-import { DefaultTheme, DarkTheme as NavDarkTheme } from '@react-navigation/native';
-
 function RootNavigation() {
-  const { colorScheme } = useTheme();
+  const { colorScheme, colors } = useTheme();
+  const dark = colorScheme === 'dark';
+
+  // The app's theme setting can differ from the phone's, so the window behind the screens follows it.
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(colors.ground).catch(() => undefined);
+  }, [colors.ground]);
+
+  const theme = useMemo<NavTheme>(
+    () => ({
+      ...(dark ? NavDarkTheme : DefaultTheme),
+      colors: { primary: colors.accent, background: colors.ground, card: colors.surface, text: colors.ink, border: colors.line, notification: colors.bad },
+      fonts: {
+        regular: { fontFamily: fonts.body, fontWeight: 'normal' },
+        medium: { fontFamily: fonts.medium, fontWeight: 'normal' },
+        bold: { fontFamily: fonts.semibold, fontWeight: 'normal' },
+        heavy: { fontFamily: fonts.bold, fontWeight: 'normal' },
+      },
+    }),
+    [dark, colors],
+  );
 
   return (
-    <NavigationContainer linking={linking} theme={colorScheme === 'dark' ? NavDarkTheme : DefaultTheme}>
+    <NavigationContainer linking={linking} theme={theme}>
+      <StatusBar style={dark ? 'light' : 'dark'} />
       <AppNavigator />
       <OfflineBanner />
     </NavigationContainer>
   );
 }
 
+function ThemedToaster() {
+  const { colorScheme, colors } = useTheme();
+  return (
+    <Toaster
+      theme={colorScheme}
+      toastOptions={{
+        style: { backgroundColor: colors.surface, borderColor: colors.line, borderWidth: 1, borderRadius: radius.option },
+        titleStyle: { fontFamily: fonts.semibold, fontSize: 15, color: colors.ink },
+        descriptionStyle: { fontFamily: fonts.body, color: colors.mute },
+      }}
+    />
+  );
+}
+
 function App() {
+  // The splash screen stays up meanwhile (it is hidden by the navigator, which isn't mounted yet).
+  // If a font can't be read the app still opens, with the system font.
+  const [fontsLoaded, fontError] = useFonts(fontFiles);
+  if (!fontsLoaded && !fontError) return null;
+
   return (
     <ErrorBoundary>
       {/* sonner-native's toasts need a gesture-handler root (and react-native-reanimated, now a declared dependency) */}
       <GestureHandlerRootView style={styles.root}>
-        <ThemeProvider>
-          <PersistQueryClientProvider
-            client={queryClient}
-            persistOptions={{
-              persister,
-              maxAge: 24 * 60 * 60 * 1000,
-              buster: 'v3', // v3: profile cache no longer stores email / date of birth — discards older caches that did
-              dehydrateOptions: { shouldDehydrateQuery: (q) => q.state.status === 'success' && !NEVER_PERSIST.has(String(q.queryKey[0])) },
-            }}
-          >
-            <AuthProvider>
-              <ConfirmProvider>
-                <RootNavigation />
-                <Toaster />
-              </ConfirmProvider>
-            </AuthProvider>
-          </PersistQueryClientProvider>
-        </ThemeProvider>
+        {/* The offline banner sits outside the navigator's screens, so the app needs its own provider. */}
+        <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+          <ThemeProvider>
+            <PersistQueryClientProvider
+              client={queryClient}
+              persistOptions={{
+                persister,
+                maxAge: 24 * 60 * 60 * 1000,
+                buster: 'v3', // v3: profile cache no longer stores email / date of birth — discards older caches that did
+                dehydrateOptions: { shouldDehydrateQuery: (q) => q.state.status === 'success' && !NEVER_PERSIST.has(String(q.queryKey[0])) },
+              }}
+            >
+              <AuthProvider>
+                <ConfirmProvider>
+                  <RootNavigation />
+                  <ThemedToaster />
+                </ConfirmProvider>
+              </AuthProvider>
+            </PersistQueryClientProvider>
+          </ThemeProvider>
+        </SafeAreaProvider>
       </GestureHandlerRootView>
     </ErrorBoundary>
   );

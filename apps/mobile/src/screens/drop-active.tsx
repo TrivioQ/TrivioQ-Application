@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Modal, Animated } from 'react-native';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { View, ActivityIndicator, Animated } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { useConfirm } from '../components/confirm-modal';
+import { ConfirmProvider, useConfirm } from '../components/confirm-modal';
 import { toast } from 'sonner-native';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -10,154 +10,87 @@ import apiClient from '../api/client';
 import { QuestionDropPayload, SubmitAnswerResult, reachedStreakMilestone } from '@trivioq/shared-types';
 import { MilestoneModal } from '../components/milestone-modal';
 import { ShareCardButton } from '../components/share-card';
+import { PaywallDialog } from '../components/paywall-dialog';
+import { Clock3, Eye, Flame, Lightbulb, Timer, X, Zap } from '../components/icons';
+import { Button, Card, EmptyState, IconButton, Notice, OptionButton, Screen, StackCard, Tag, Text, type OptionState } from '../components/ui';
 import { queryKeys } from '../api/queries';
 import { MarkdownText } from '../components/markdown-text';
 import { useTheme } from '../context/ThemeContext';
-import { ThemeColors } from '../theme/colors';
-import { radius } from '../theme/radius';
+import { fonts } from '../theme/fonts';
+import { formatCountdown } from '../lib/format';
 
 // A drop can only be hinted / revealed / answered once, so the key is deterministic per (action, drop):
 // if a flaky connection makes the request retry, the server replays the first result instead of
 // applying it twice (e.g. charging the hint cost twice). See apps/api middleware/idempotency.ts.
 const dropKey = (action: string, dropId: string) => ({ 'Idempotency-Key': `${action}:${dropId}` });
 
+// ── Answer option with a staggered entrance and a small press animation ───────
 
-// ── Animated Option Button ───────────────────────────────────────────────────
-
-type OptionState = 'idle' | 'correct' | 'wrong' | 'dimmed';
-
-function AnimatedOption({ option, index, entranceDelay, buttonStyle, disabled, onPress, state }: { option: { id: string; text: string }; index: number; entranceDelay: number; buttonStyle: any; disabled: boolean; onPress: () => void; state: OptionState }) {
+function AnimatedOption({ option, index, disabled, onPress, state }: { option: { id: string; text: string }; index: number; disabled: boolean; onPress: () => void; state: OptionState }) {
   const { t } = useTranslation();
   const { colors } = useTheme();
   const entranceAnim = useRef(new Animated.Value(0)).current;
   const scaleAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    Animated.spring(entranceAnim, {
-      toValue: 1,
-      delay: entranceDelay,
-      tension: 80,
-      friction: 10,
-      useNativeDriver: true,
-    }).start();
+    Animated.spring(entranceAnim, { toValue: 1, delay: index * 60, tension: 80, friction: 12, useNativeDriver: true }).start();
   }, []);
 
-  const handlePressIn = () => {
-    Animated.spring(scaleAnim, { toValue: 0.97, useNativeDriver: true, tension: 300 }).start();
-  };
-
-  const handlePressOut = () => {
-    Animated.spring(scaleAnim, { toValue: 1, useNativeDriver: true, tension: 300 }).start();
-  };
+  const scaleTo = (toValue: number) => Animated.spring(scaleAnim, { toValue, useNativeDriver: true, tension: 300 }).start();
 
   return (
-    <Animated.View
-      style={{
-        opacity: entranceAnim,
-        transform: [
-          { scale: scaleAnim },
-          {
-            translateX: entranceAnim.interpolate({
-              inputRange: [0, 1],
-              outputRange: [40, 0],
-            }),
-          },
-        ],
-      }}
-    >
-      <TouchableOpacity
-        accessibilityRole="button"
+    <Animated.View style={{ opacity: entranceAnim, transform: [{ scale: scaleAnim }, { translateY: entranceAnim.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }] }}>
+      <OptionButton
+        index={index}
+        state={state}
+        correctLabel={t('drop.correctLabel')}
+        wrongLabel={t('drop.yourAnswerLabel')}
         accessibilityLabel={`${t('drop.optionLabel', { n: index + 1 })}: ${option.text}${state === 'correct' ? `, ${t('drop.correctOption')}` : state === 'wrong' ? `, ${t('drop.yourWrongOption')}` : ''}`}
-        accessibilityState={{ disabled }}
-        style={buttonStyle}
         disabled={disabled}
         onPress={onPress}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        activeOpacity={1}
+        onPressIn={() => scaleTo(0.98)}
+        onPressOut={() => scaleTo(1)}
       >
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          {/* Icon marker so correct/incorrect isn't conveyed by colour alone. */}
-          {(state === 'correct' || state === 'wrong') && <Text style={{ fontSize: 18, fontWeight: '900', color: colors.onAccent, marginRight: 8 }}>{state === 'correct' ? '✓' : '✗'}</Text>}
-          <View style={{ flex: 1 }}>
-            <MarkdownText color={colors.onAccent} scale={0.9}>
-              {option.text}
-            </MarkdownText>
-          </View>
-        </View>
-      </TouchableOpacity>
-    </Animated.View>
-  );
-}
-
-// ── Mystery Badge Glow Animation ─────────────────────────────────────────────
-
-function GlowBorder({ colors }: { colors: ThemeColors }) {
-  const glowAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    Animated.loop(Animated.sequence([Animated.timing(glowAnim, { toValue: 1, duration: 1500, useNativeDriver: false }), Animated.timing(glowAnim, { toValue: 0, duration: 1500, useNativeDriver: false })])).start();
-  }, []);
-
-  const borderColor = glowAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [colors.borderColor, colors.brand],
-  });
-
-  return (
-    <Animated.View
-      style={{
-        position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        borderRadius: radius.xl,
-        borderWidth: 2,
-        borderColor,
-      }}
-    />
-  );
-}
-
-// ── Question Mark Pulse Icon ──────────────────────────────────────────────────
-
-function PulsingQuestionMark({ colors }: { colors: ThemeColors }) {
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    Animated.loop(Animated.sequence([Animated.timing(pulseAnim, { toValue: 1.15, duration: 800, useNativeDriver: true }), Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true })])).start();
-  }, []);
-
-  return (
-    <Animated.View style={{ transform: [{ scale: pulseAnim }], marginBottom: 20 }}>
-      <View
-        style={{
-          width: 80,
-          height: 80,
-          borderRadius: 40,
-          backgroundColor: colors.brand + '20',
-          alignItems: 'center',
-          justifyContent: 'center',
-          borderWidth: 2,
-          borderColor: colors.brand + '40',
-        }}
-      >
-        <Text style={{ fontSize: 40 }}>❓</Text>
-      </View>
+        <MarkdownText option color={state === 'dim' ? colors.mute : colors.ink}>
+          {option.text}
+        </MarkdownText>
+      </OptionButton>
     </Animated.View>
   );
 }
 
 // ── Main Screen ───────────────────────────────────────────────────────────────
 
-export default function DropActive({ navigation }: any) {
+/**
+ * This screen is presented as a modal, and iOS won't show the app-level confirm dialog underneath it.
+ * It gets its own provider so "Hint" and "Show answer" can ask from inside the modal.
+ */
+export default function DropActive(props: any) {
+  return (
+    <ConfirmProvider>
+      <DropActiveContent {...props} />
+    </ConfirmProvider>
+  );
+}
+
+function DropActiveContent({ navigation }: any) {
   const { t } = useTranslation();
   const { userId } = useAuth();
   const queryClient = useQueryClient();
   const confirm = useConfirm();
+
+  // This modal covers every tab, so it has to close before another tab can be seen.
+  const openPlan = () => {
+    const tabs = navigation.getParent();
+    navigation.popToTop();
+    tabs?.navigate('Profile', { screen: 'Subscription', initial: false });
+  };
   const { colors } = useTheme();
-  const styles = React.useMemo(() => createStyles(colors), [colors]);
+
+  // The modal has no back button on iOS, only the swipe.
+  useLayoutEffect(() => {
+    navigation.setOptions({ headerRight: () => <IconButton icon={X} label={t('common.close')} tone="ink" onPress={() => navigation.goBack()} /> });
+  }, [navigation, t]);
 
   const [isRevealed, setIsRevealed] = useState(false);
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
@@ -183,6 +116,7 @@ export default function DropActive({ navigation }: any) {
       setIsExpired(false);
       setSelectedOption(null);
       setAnswerResult(null);
+      setAnsweredDrop(null);
       setHintText(null);
       setHintCostDeducted(null);
       setRevealedCorrectIndex(null);
@@ -194,11 +128,16 @@ export default function DropActive({ navigation }: any) {
         setIsPaywallVisible(true);
       } else {
         console.error('Failed to request drop:', err.response?.data || err.message);
+        toast.error(err.response?.data?.error || t('home.requestFailed'));
       }
     },
   });
 
-  const { data, isLoading, isError } = useQuery<QuestionDropPayload | null>({
+  const {
+    data: activeDrop,
+    isLoading,
+    isError,
+  } = useQuery<QuestionDropPayload | null>({
     queryKey: [...queryKeys.activeDrop, userId],
     queryFn: async () => {
       try {
@@ -213,6 +152,9 @@ export default function DropActive({ navigation }: any) {
       }
     },
   });
+  // Answering closes the drop, so the refetch above comes back empty. Keep the answered one for the result.
+  const [answeredDrop, setAnsweredDrop] = useState<QuestionDropPayload | null>(null);
+  const data = answeredDrop ?? activeDrop;
 
   // Restore hint placeholder if hint was already used in a prior session
   useEffect(() => {
@@ -237,7 +179,7 @@ export default function DropActive({ navigation }: any) {
       queryClient.invalidateQueries({ queryKey: ['userMe'] });
     },
     onError: (err: any) => {
-      const message = err.response?.data?.error || t('drop.hintAlertTitle');
+      const message = err.response?.data?.error || t('drop.errorFetchingHint');
       toast.error(message);
     },
   });
@@ -255,7 +197,7 @@ export default function DropActive({ navigation }: any) {
       queryClient.invalidateQueries({ queryKey: queryKeys.activeDrop });
     },
     onError: (err: any) => {
-      const message = err.response?.data?.error || t('drop.revealAlertTitle');
+      const message = err.response?.data?.error || t('drop.errorRevealingQuestion');
       toast.error(message);
     },
   });
@@ -269,22 +211,19 @@ export default function DropActive({ navigation }: any) {
       setRevealedCorrectIndex(result.correctOptionIndex);
     },
     onError: (err: any) => {
-      const message = err.response?.data?.error || t('drop.revealAlertTitle');
+      const message = err.response?.data?.error || t('drop.errorRevealingAnswer');
       toast.error(message);
     },
   });
 
   const submitMutation = useMutation({
     mutationFn: async (optionIndex: number) => {
-      const response = await apiClient.post(
-        `/v1/drops/${data!.dropId}/submit`,
-        { selectedOptionIndex: optionIndex },
-        { headers: dropKey('submit', data!.dropId) },
-      );
+      const response = await apiClient.post(`/v1/drops/${data!.dropId}/submit`, { selectedOptionIndex: optionIndex }, { headers: dropKey('submit', data!.dropId) });
       return response.data;
     },
     onSuccess: (result: SubmitAnswerResult) => {
       setAnswerResult(result);
+      setAnsweredDrop(data ?? null);
       setMilestone(result.isCorrect ? reachedStreakMilestone(result.newStreak) : null);
       for (const key of [queryKeys.me, queryKeys.today, queryKeys.activeDrop, ['dropHistory'], ['scoreHistory'], ['leaderboard'], ['leaderboardMe'], queryKeys.mistakes]) {
         queryClient.invalidateQueries({ queryKey: key });
@@ -295,6 +234,10 @@ export default function DropActive({ navigation }: any) {
       } else {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       }
+    },
+    onError: (err: any) => {
+      setSelectedOption(null); // let the user tap again
+      toast.error(err.response?.data?.error || t('drop.errorSubmitting'));
     },
   });
 
@@ -322,28 +265,22 @@ export default function DropActive({ navigation }: any) {
 
   if (isLoading) {
     return (
-      <View style={styles.container}>
-        <ActivityIndicator size="large" color={colors.brand} />
-        <Text style={styles.skeletonText}>{t('drop.loading')}</Text>
-      </View>
+      <Screen contentContainerStyle={{ alignItems: 'center', justifyContent: 'center' }}>
+        <ActivityIndicator size="large" color={colors.accent} />
+        <Text tone="mute">{t('drop.loading')}</Text>
+      </Screen>
     );
   }
 
-  if (isError || !data) {
+  if (!data) {
     return (
-      <View style={styles.container}>
-        <Text style={styles.questionText}>{t('drop.noDrops')}</Text>
-      </View>
+      <Screen>
+        <EmptyState icon={Clock3} title={isError ? t('drop.loadFailed') : t('drop.noDrops')} body={isError ? t('drop.networkError') : t('drop.noDropsBody')}>
+          <Button kind="line" label={isError ? t('common.retry') : t('drop.backToToday')} onPress={() => (isError ? queryClient.invalidateQueries({ queryKey: queryKeys.activeDrop }) : navigation.goBack())} />
+        </EmptyState>
+      </Screen>
     );
   }
-
-  const formatTime = (seconds: number) => {
-    const m = Math.floor(seconds / 60)
-      .toString()
-      .padStart(2, '0');
-    const s = (seconds % 60).toString().padStart(2, '0');
-    return `${m}:${s}`;
-  };
 
   const handleSelectOption = (index: number) => {
     if (isExpired || submitMutation.isPending || answerResult) return;
@@ -374,442 +311,162 @@ export default function DropActive({ navigation }: any) {
   };
 
   const isAnswerKnown = revealedCorrectIndex !== null;
+  const clock = timeLeft !== null ? formatCountdown(timeLeft) : '--:--';
+  const requestNext = <Button kind="line" icon={Zap} label={onDemandMutation.isPending ? t('drop.requesting') : t('drop.requestNext')} busy={onDemandMutation.isPending} onPress={() => onDemandMutation.mutate()} />;
+
+  const optionState = (index: number): OptionState => {
+    if (answerResult) return index === answerResult.correctOptionIndex ? 'correct' : index === selectedOption && !answerResult.revealedAnswer ? 'wrong' : 'dim';
+    if (isAnswerKnown) return index === revealedCorrectIndex ? 'correct' : 'dim';
+    if (isExpired) return 'dim';
+    return index === selectedOption ? 'selected' : 'idle';
+  };
+
+  const tags = (
+    <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      <Tag label={data.category} />
+      <Tag label={t(`common.${data.difficulty}`)} />
+      <Tag label={t('drop.worth', { count: data.pointsValue })} />
+    </View>
+  );
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      {/* Timer */}
-      <View style={styles.timerContainer} accessible accessibilityLabel={t('drop.timeLeftA11y', { time: answerResult ? '--:--' : timeLeft !== null ? formatTime(timeLeft) : '--:--' })}>
-        <Text style={[styles.timerText, isExpired && styles.timerExpired]}>{answerResult ? '--:--' : timeLeft !== null ? formatTime(timeLeft) : '--:--'}</Text>
-        {isExpired && !answerResult && <Text style={styles.expiredLabel}>{t('drop.expired')}</Text>}
+    <Screen>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
+        {tags}
+        {!answerResult && (
+          <View accessible accessibilityRole="timer" accessibilityLabel={t('drop.timeLeftA11y', { time: clock })} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Timer size={22} color={colors.hot} />
+            <Text tone="hot" style={{ fontFamily: fonts.displayBold, fontSize: 26, lineHeight: 30, fontVariant: ['tabular-nums'] }}>
+              {clock}
+            </Text>
+          </View>
+        )}
       </View>
 
-      {!isRevealed ? (
-        /* ── Mystery Badge ── */
-        <View style={styles.mysteryBadge}>
-          <GlowBorder colors={colors} />
-          <PulsingQuestionMark colors={colors} />
-          <Text style={styles.badgeTitle}>{t('drop.mysteryTitle')}</Text>
-          <Text style={styles.badgeDetail}>{t('drop.difficulty', { value: data.difficulty.toUpperCase() })}</Text>
-          <Text style={styles.badgeDetail}>{t('drop.category', { value: data.category })}</Text>
-          <Text style={styles.badgeDetail}>{t('drop.worth', { value: data.pointsValue })}</Text>
+      {isExpired && !answerResult && (
+        <Notice tone="hot" icon={Clock3} accessibilityRole="alert" style={{ alignItems: 'flex-start' }}>
+          <Text variant="strong" tone="hot">
+            {t('drop.expired')}
+          </Text>
+          <Text variant="small" tone="hot">
+            {t('drop.expiredBody')}
+          </Text>
+        </Notice>
+      )}
 
-          <TouchableOpacity
-            accessibilityRole="button"
-            style={[styles.revealButton, (isExpired || revealQuestionMutation.isPending) && styles.disabledButton]}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              revealQuestionMutation.mutate();
-            }}
-            disabled={isExpired || revealQuestionMutation.isPending}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.revealButtonText}>{revealQuestionMutation.isPending ? t('drop.revealLoading') : t('drop.revealQuestion')}</Text>
-          </TouchableOpacity>
-        </View>
+      {!isRevealed ? (
+        isExpired ? (
+          requestNext
+        ) : (
+          <StackCard>
+            <View style={{ gap: 6, paddingVertical: 14 }}>
+              <Text variant="h1" header>
+                {t('drop.mysteryTitle')}
+              </Text>
+              <Text tone="mute">{t('drop.revealNote')}</Text>
+            </View>
+            <Button
+              icon={Eye}
+              label={t('drop.revealQuestion')}
+              busy={revealQuestionMutation.isPending}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                revealQuestionMutation.mutate();
+              }}
+            />
+          </StackCard>
+        )
       ) : (
-        <View style={styles.questionContainer}>
-          {/* Question */}
-          <View style={styles.questionMarkdownWrapper}>
-            <MarkdownText>{data.questionText}</MarkdownText>
+        <>
+          <MarkdownText display>{data.questionText}</MarkdownText>
+
+          {/* Tapping an option submits it. */}
+          <View style={{ gap: 10 }}>
+            {data.options.map((option, index) => (
+              <AnimatedOption key={option.id} option={option} index={index} state={optionState(index)} disabled={isExpired || submitMutation.isPending || answerResult !== null || isAnswerKnown} onPress={() => handleSelectOption(index)} />
+            ))}
           </View>
 
-          {/* Hint section */}
-          {!answerResult && !isAnswerKnown && (
-            <View style={styles.assistRow}>
-              {hintText ? (
-                <View style={styles.hintBox}>
-                  <Text style={styles.hintLabel}>
-                    {t('drop.hintLabel')}
-                    {hintCostDeducted != null ? ` (−${hintCostDeducted} pts)` : ''}
-                  </Text>
-                  <MarkdownText color={colors.warning} scale={0.85}>
-                    {hintText}
-                  </MarkdownText>
-                </View>
-              ) : (
-                <TouchableOpacity accessibilityRole="button" style={[styles.assistButton, (hintMutation.isPending || isExpired || data.usedHint) && styles.disabledButton]} onPress={handleHint} disabled={hintMutation.isPending || isExpired || data.usedHint}>
-                  <Text style={styles.assistButtonText}>{data.usedHint ? t('drop.hintUsed') : t('drop.hintButton', { cost: data.hintCost })}</Text>
-                </TouchableOpacity>
+          {submitMutation.isPending && !isAnswerKnown && <ActivityIndicator color={colors.accent} accessibilityLabel={t('drop.submitting')} />}
+
+          {hintText && !answerResult && (
+            <Notice icon={Lightbulb}>
+              <MarkdownText scale={0.95}>{hintText}</MarkdownText>
+              {hintCostDeducted != null && (
+                <Text variant="small" tone="mute">
+                  {t('drop.hintCostNote', { count: hintCostDeducted })}
+                </Text>
               )}
+            </Notice>
+          )}
 
-              <TouchableOpacity accessibilityRole="button" style={[styles.assistButton, styles.revealAnswerButton, (revealMutation.isPending || isExpired || data.revealedAnswer) && styles.disabledButton]} onPress={handleRevealAnswer} disabled={revealMutation.isPending || isExpired || data.revealedAnswer || isAnswerKnown}>
-                <Text style={styles.assistButtonText}>{data.revealedAnswer || isAnswerKnown ? t('drop.answerRevealed') : t('drop.showAnswer')}</Text>
-              </TouchableOpacity>
+          {!answerResult && !isExpired && !isAnswerKnown && (
+            <View style={{ gap: 10 }}>
+              {!hintText && !data.usedHint && <Button kind="line" icon={Lightbulb} label={t('drop.hintButton', { count: data.hintCost })} busy={hintMutation.isPending} disabled={submitMutation.isPending} onPress={handleHint} />}
+              {!data.revealedAnswer && <Button kind="line" icon={Eye} label={t('drop.showAnswer')} busy={revealMutation.isPending} disabled={submitMutation.isPending} onPress={handleRevealAnswer} />}
             </View>
           )}
 
-          {/* Answer revealed banner */}
-          {isAnswerKnown && !answerResult && (
-            <View style={styles.revealedBanner}>
-              <Text style={styles.revealedBannerText}>{t('drop.revealedBanner')}</Text>
-            </View>
+          {/* Shown in an earlier visit: the API doesn't send the answer again. */}
+          {data.revealedAnswer && !isAnswerKnown && !answerResult && !isExpired && (
+            <Notice icon={Eye}>
+              <Text variant="small" tone="mute">
+                {t('drop.revealedEarlier')}
+              </Text>
+            </Notice>
           )}
 
-          {/* Answer Options — staggered entrance + scale-on-press */}
-          {data.options.map((option, index) => {
-            let buttonStyle: any = styles.optionButton;
+          {/* The API only closes a drop once an answer is submitted, so a shown one needs this last step. */}
+          {isAnswerKnown && !answerResult && !isExpired && (
+            <Card>
+              <Text tone="mute" accessibilityLiveRegion="polite">
+                {t('drop.revealedBanner')}
+              </Text>
+              <Button label={t('drop.closeDrop')} busy={submitMutation.isPending} onPress={() => handleSelectOption(revealedCorrectIndex)} />
+            </Card>
+          )}
 
-            if (answerResult) {
-              if (index === answerResult.correctOptionIndex) {
-                buttonStyle = [styles.optionButton, styles.correctButton];
-              } else if (index === selectedOption) {
-                buttonStyle = [styles.optionButton, styles.wrongButton];
-              } else {
-                buttonStyle = [styles.optionButton, styles.disabledButton];
-              }
-            } else if (isAnswerKnown) {
-              buttonStyle = index === revealedCorrectIndex ? [styles.optionButton, styles.correctButton] : [styles.optionButton, styles.disabledButton];
-            } else if (submitMutation.isPending || isExpired) {
-              buttonStyle = [styles.optionButton, styles.disabledButton];
-            }
+          {isExpired && !answerResult && requestNext}
 
-            const state: OptionState = answerResult ? (index === answerResult.correctOptionIndex ? 'correct' : index === selectedOption ? 'wrong' : 'dimmed') : isAnswerKnown && index === revealedCorrectIndex ? 'correct' : 'idle';
-
-            return <AnimatedOption key={option.id} option={option} index={index} state={state} entranceDelay={index * 80} buttonStyle={buttonStyle} disabled={isExpired || submitMutation.isPending || answerResult !== null} onPress={() => handleSelectOption(index)} />;
-          })}
-
-          {submitMutation.isPending && <ActivityIndicator size="small" color={colors.brand} style={{ marginTop: 20 }} />}
-
-          {/* Result */}
           {answerResult && (
-            <View style={styles.resultContainer}>
-              <Text style={styles.resultTitle}>{answerResult.revealedAnswer ? t('drop.answerWasRevealed') : answerResult.isCorrect ? t('drop.correct') : t('drop.incorrect')}</Text>
-              <Text style={styles.pointsText}>{answerResult.pointsAwarded > 0 ? t('drop.points', { count: answerResult.pointsAwarded }) : t('drop.zeroPoints')}</Text>
+            <Card accessibilityLiveRegion="polite" style={{ gap: 14 }}>
+              <View style={{ gap: 6 }}>
+                <Text variant="h1" header tone={answerResult.revealedAnswer ? 'ink' : answerResult.isCorrect ? 'accent' : 'bad'}>
+                  {answerResult.revealedAnswer ? t('drop.answerWasRevealed') : answerResult.isCorrect ? t('drop.correct') : t('drop.incorrect')}
+                </Text>
+                <Text variant="strong">
+                  {answerResult.pointsAwarded > 0 ? t('drop.points', { count: answerResult.pointsAwarded }) : t('drop.zeroPoints')}
+                  <Text tone="mute">{`  ${t('drop.totalNow', { total: answerResult.newTotalScore.toLocaleString() })}`}</Text>
+                </Text>
+                {answerResult.newStreak > 0 ? (
+                  <View style={{ flexDirection: 'row' }}>
+                    <Tag icon={Flame} tone="hot" label={t('drop.streakNow', { count: answerResult.newStreak })} />
+                  </View>
+                ) : (
+                  <Text variant="small" tone="mute">
+                    {t('drop.streakReset')}
+                  </Text>
+                )}
+              </View>
 
               {answerResult.explanation && (
-                <View style={styles.explanationWrapper}>
-                  <MarkdownText color={colors.textSecondary} scale={0.9}>
-                    {answerResult.explanation}
-                  </MarkdownText>
-                </View>
+                <MarkdownText color={colors.mute} scale={0.95}>
+                  {answerResult.explanation}
+                </MarkdownText>
               )}
 
-              <Text style={styles.streakTotalText}>{t('drop.streakTotal', { streak: answerResult.newStreak, total: answerResult.newTotalScore.toLocaleString() })}</Text>
-
-              <ShareCardButton style={styles.shareButton} textStyle={styles.shareButtonText} data={{ streak: answerResult.newStreak, totalScore: answerResult.newTotalScore, pointsAwarded: answerResult.pointsAwarded, category: answerResult.category ?? data.category, isCorrect: answerResult.isCorrect }} />
-
-              <TouchableOpacity accessibilityRole="button" style={styles.nextQuestionButton} onPress={() => onDemandMutation.mutate()} disabled={onDemandMutation.isPending}>
-                <Text style={styles.nextQuestionButtonText}>{onDemandMutation.isPending ? t('drop.requesting') : t('drop.requestNext')}</Text>
-              </TouchableOpacity>
-            </View>
+              <View style={{ gap: 10 }}>
+                <Button label={t('drop.backToToday')} onPress={() => navigation.goBack()} />
+                {requestNext}
+                <ShareCardButton data={{ streak: answerResult.newStreak, totalScore: answerResult.newTotalScore, pointsAwarded: answerResult.pointsAwarded, category: answerResult.category ?? data.category, isCorrect: answerResult.isCorrect }} />
+              </View>
+            </Card>
           )}
-        </View>
+        </>
       )}
 
       <MilestoneModal streak={milestone} visible={milestone !== null} onClose={() => setMilestone(null)} />
-
-      {/* Paywall Modal */}
-      <Modal visible={isPaywallVisible} animationType="slide" transparent={true} onRequestClose={() => setIsPaywallVisible(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>{t('drop.paywallTitle')}</Text>
-            <Text style={styles.modalBody}>{t('drop.paywallBody')}</Text>
-            <TouchableOpacity
-              accessibilityRole="button"
-              style={styles.premiumButton}
-              onPress={() => {
-                setIsPaywallVisible(false);
-                navigation.getParent()?.navigate('Profile', { screen: 'Subscription' });
-              }}
-            >
-              <Text style={styles.premiumButtonText}>{t('drop.paywallCta')}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity accessibilityRole="button" onPress={() => setIsPaywallVisible(false)} style={{ marginTop: 12 }}>
-              <Text style={{ color: colors.textSecondary, fontSize: 14 }}>{t('drop.paywallDismiss')}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-    </ScrollView>
+      <PaywallDialog visible={isPaywallVisible} onClose={() => setIsPaywallVisible(false)} onSeePlan={openPlan} />
+    </Screen>
   );
 }
-
-// ── Styles ────────────────────────────────────────────────────────────────────
-
-const createStyles = (colors: ThemeColors) =>
-  StyleSheet.create({
-    streakTotalText: {
-      fontSize: 13,
-      color: colors.textSecondary,
-      marginTop: 8,
-      textAlign: 'center',
-    },
-    container: {
-      flexGrow: 1,
-      padding: 20,
-      backgroundColor: colors.bgPrimary,
-      alignItems: 'center',
-      paddingTop: 60,
-    },
-    skeletonText: {
-      marginTop: 20,
-      color: colors.textSecondary,
-      fontSize: 16,
-    },
-    timerContainer: {
-      marginBottom: 36,
-      alignItems: 'center',
-    },
-    timerText: {
-      fontSize: 54,
-      fontWeight: 'bold',
-      color: colors.brand,
-      fontVariant: ['tabular-nums'],
-    },
-    timerExpired: {
-      color: colors.error,
-    },
-    expiredLabel: {
-      color: colors.error,
-      fontSize: 18,
-      fontWeight: 'bold',
-      marginTop: 4,
-    },
-
-    // Mystery badge
-    mysteryBadge: {
-      backgroundColor: colors.bgSecondary,
-      padding: 36,
-      borderRadius: radius.xl,
-      alignItems: 'center',
-      shadowColor: colors.brand,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.2,
-      shadowRadius: 16,
-      elevation: 8,
-      width: '95%',
-      position: 'relative',
-      overflow: 'hidden',
-    },
-    badgeTitle: {
-      fontSize: 26,
-      fontWeight: 'bold',
-      marginBottom: 16,
-      color: colors.textPrimary,
-      textAlign: 'center',
-    },
-    badgeDetail: {
-      fontSize: 16,
-      color: colors.textSecondary,
-      marginBottom: 8,
-    },
-    revealButton: {
-      marginTop: 28,
-      backgroundColor: colors.brand,
-      paddingVertical: 15,
-      paddingHorizontal: 30,
-      borderRadius: radius.pill,
-      width: '100%',
-      shadowColor: colors.brand,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.4,
-      shadowRadius: 12,
-      elevation: 6,
-    },
-    revealButtonText: {
-      color: colors.onAccent,
-      fontSize: 17,
-      fontWeight: 'bold',
-      textAlign: 'center',
-    },
-
-    // Question area
-    questionContainer: {
-      width: '100%',
-      alignItems: 'stretch',
-    },
-    questionMarkdownWrapper: {
-      marginBottom: 20,
-    },
-    questionText: {
-      fontSize: 22,
-      fontWeight: 'bold',
-      marginBottom: 20,
-      textAlign: 'center',
-      color: colors.textPrimary,
-    },
-
-    // Assist row
-    assistRow: {
-      flexDirection: 'row',
-      gap: 10,
-      marginBottom: 20,
-    },
-    assistButton: {
-      flex: 1,
-      backgroundColor: colors.warning,
-      paddingVertical: 10,
-      paddingHorizontal: 12,
-      borderRadius: radius.md,
-      alignItems: 'center',
-    },
-    revealAnswerButton: {
-      backgroundColor: colors.brandSoft,
-    },
-    assistButtonText: {
-      color: colors.onAccent,
-      fontWeight: '600',
-      fontSize: 13,
-      textAlign: 'center',
-    },
-    hintBox: {
-      flex: 1,
-      backgroundColor: colors.warning + '18',
-      borderWidth: 1,
-      borderColor: colors.warning + '60',
-      borderRadius: radius.md,
-      padding: 10,
-    },
-    hintLabel: {
-      fontWeight: 'bold',
-      color: colors.warning,
-      marginBottom: 4,
-      fontSize: 13,
-    },
-
-    // Answer revealed banner
-    revealedBanner: {
-      backgroundColor: colors.error + '15',
-      borderWidth: 1,
-      borderColor: colors.error + '50',
-      borderRadius: radius.md,
-      padding: 10,
-      marginBottom: 16,
-    },
-    revealedBannerText: {
-      color: colors.error,
-      textAlign: 'center',
-      fontSize: 13,
-      fontWeight: '600',
-    },
-
-    // Option buttons
-    optionButton: {
-      backgroundColor: colors.brand,
-      padding: 18,
-      borderRadius: radius.md,
-      marginVertical: 6,
-    },
-    correctButton: {
-      backgroundColor: colors.success,
-    },
-    wrongButton: {
-      backgroundColor: colors.error,
-    },
-    disabledButton: {
-      backgroundColor: colors.borderColor,
-      opacity: 0.6,
-    },
-
-    // Result card
-    resultContainer: {
-      marginTop: 28,
-      padding: 24,
-      backgroundColor: colors.bgSecondary,
-      borderRadius: radius.xl,
-      alignItems: 'center',
-      borderWidth: 1,
-      borderColor: colors.borderColor,
-      width: '100%',
-    },
-    resultTitle: {
-      fontSize: 22,
-      fontWeight: 'bold',
-      marginBottom: 6,
-      color: colors.textPrimary,
-    },
-    pointsText: {
-      fontSize: 16,
-      color: colors.textSecondary,
-      marginBottom: 16,
-    },
-    explanationWrapper: {
-      width: '100%',
-      marginBottom: 20,
-    },
-    shareButton: {
-      backgroundColor: colors.brand + 'CC',
-      paddingVertical: 12,
-      paddingHorizontal: 28,
-      borderRadius: radius.pill,
-      width: '100%',
-    },
-    shareButtonText: {
-      color: colors.onAccent,
-      fontWeight: 'bold',
-      fontSize: 16,
-      textAlign: 'center',
-    },
-    nextQuestionButton: {
-      backgroundColor: colors.brand,
-      paddingVertical: 12,
-      paddingHorizontal: 28,
-      borderRadius: radius.pill,
-      marginTop: 12,
-      width: '100%',
-      shadowColor: colors.brand,
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: 0.35,
-      shadowRadius: 8,
-      elevation: 5,
-    },
-    nextQuestionButtonText: {
-      color: colors.onAccent,
-      fontWeight: 'bold',
-      fontSize: 16,
-      textAlign: 'center',
-    },
-
-    // Paywall modal
-    modalOverlay: {
-      flex: 1,
-      backgroundColor: colors.scrim,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    modalContent: {
-      width: '88%',
-      backgroundColor: colors.bgSecondary,
-      padding: 30,
-      borderRadius: radius.xl,
-      alignItems: 'center',
-      borderWidth: 1,
-      borderColor: colors.brandSoft,
-      shadowColor: colors.overlay,
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.4,
-      shadowRadius: 20,
-      elevation: 12,
-    },
-    modalTitle: {
-      fontSize: 22,
-      fontWeight: 'bold',
-      marginBottom: 12,
-      color: colors.brand,
-    },
-    modalBody: {
-      fontSize: 15,
-      textAlign: 'center',
-      color: colors.textPrimary,
-      marginBottom: 24,
-      lineHeight: 22,
-    },
-    premiumButton: {
-      backgroundColor: colors.brand,
-      paddingVertical: 14,
-      paddingHorizontal: 30,
-      borderRadius: radius.pill,
-      width: '100%',
-      shadowColor: colors.brand,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.4,
-      shadowRadius: 10,
-      elevation: 6,
-    },
-    premiumButtonText: {
-      color: colors.onAccent,
-      fontSize: 17,
-      fontWeight: 'bold',
-      textAlign: 'center',
-    },
-  });

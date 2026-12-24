@@ -1,20 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, TextInput, Share, RefreshControl, ActivityIndicator } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { FlatList, RefreshControl, Share, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
-import Feather from '@expo/vector-icons/Feather';
 import { toast } from 'sonner-native';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { buildInviteLink, type UserSearchResult } from '@trivioq/shared-types';
 import { useTheme } from '../context/ThemeContext';
-import { ThemeColors } from '../theme/colors';
+import { radius } from '../theme/radius';
 import { env } from '../config/env';
 import { useConfirm } from '../components/confirm-modal';
-import { SkeletonList } from '../components/ui';
+import { Ban, CircleAlert, Copy, Share2, UserPlus, UserX, Users } from '../components/icons';
+import { Avatar, Button, ButtonRow, Card, EmptyState, IconButton, SearchField, SegmentedControl, SkeletonList, Tag, Text, screenContent } from '../components/ui';
 import { api, queryKeys, useMe } from '../api/queries';
 import { fetchFriendships, acceptFriendRequest, declineFriendRequest, removeFriend, sendFriendRequest, blockUser, FriendshipsData, FriendUser } from '../api/friendships';
 
 type Tab = 'friends' | 'requests' | 'find';
+type Request = { requestId: string; user: FriendUser; incoming: boolean };
 
 /** Debounces a fast-changing value (search box). */
 function useDebounced<T>(value: T, ms: number) {
@@ -30,7 +32,7 @@ export default function FriendsScreen() {
   const { t } = useTranslation();
   const { data: me } = useMe();
   const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
   const confirm = useConfirm();
 
@@ -96,386 +98,155 @@ export default function FriendsScreen() {
   };
 
   const handleRemove = async (friendshipId: string, name: string) => {
-    const ok = await confirm({ title: t('friends.removeFriend'), message: t('friends.removeFriendConfirmation', { name }), confirmLabel: t('friends.remove'), isDestructive: true });
+    const ok = await confirm({ title: t('friends.removeTitle', { name }), message: t('friends.removeBody'), confirmLabel: t('friends.remove'), isDestructive: true });
     if (ok) removeMutation.mutate(friendshipId);
   };
 
   const handleBlock = async (user: FriendUser) => {
     const name = user.displayName || user.username;
-    const ok = await confirm({ title: t('friends.blockTitle'), message: t('friends.blockConfirmation', { name }), confirmLabel: t('friends.block'), isDestructive: true });
+    const ok = await confirm({ title: t('friends.blockTitle', { name }), message: t('friends.blockBody'), confirmLabel: t('friends.block'), isDestructive: true });
     if (ok) blockMutation.mutate(user.id);
   };
 
-  const Avatar = ({ name }: { name: string }) => (
-    <View style={styles.avatar}>
-      <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>
-    </View>
-  );
-
-  const renderFriendCard = ({ item }: { item: any }, type: 'accepted' | 'incoming' | 'outgoing') => {
-    const user: FriendUser = type === 'accepted' ? item.friend : item.user;
+  const person = (user: FriendUser | UserSearchResult, status: string | null, actions: React.ReactNode) => {
     const name = user.displayName || user.username;
-
     return (
-      <View style={styles.card}>
-        <View style={styles.cardInfo} accessible accessibilityLabel={`${name}, @${user.username}`}>
-          <Avatar name={name} />
-          <View style={{ flexShrink: 1 }}>
-            <Text style={styles.nameText} numberOfLines={1}>
-              {name}
-            </Text>
-            <Text style={styles.usernameText}>@{user.username}</Text>
+      <Card style={{ padding: 14 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View accessible accessibilityLabel={`${name}, @${user.username}${status ? `, ${status}` : ''}`} style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Avatar name={name} src={user.profilePicture} />
+            <View style={{ flex: 1 }}>
+              <Text variant="strong" numberOfLines={1}>
+                {name}
+              </Text>
+              <Text variant="small" tone="mute" numberOfLines={1}>
+                @{user.username}
+              </Text>
+            </View>
           </View>
+          {status ? <Tag label={status} /> : null}
+          {actions}
         </View>
-
-        <View style={styles.actionButtons}>
-          {type === 'accepted' && (
-            <>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t('friends.remove')} ${name}`} style={styles.removeBtn} onPress={() => handleRemove(item.friendshipId, name)}>
-                <Text style={styles.removeBtnText}>{t('friends.remove')}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t('friends.block')} ${name}`} style={styles.declineBtn} onPress={() => handleBlock(user)}>
-                <Text style={styles.declineBtnText}>{t('friends.block')}</Text>
-              </TouchableOpacity>
-            </>
-          )}
-          {type === 'incoming' && (
-            <>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t('friends.accept')} ${name}`} style={styles.acceptBtn} onPress={() => acceptMutation.mutate(item.requestId)}>
-                <Text style={styles.acceptBtnText}>{t('friends.accept')}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t('friends.decline')} ${name}`} style={styles.declineBtn} onPress={() => declineMutation.mutate(item.requestId)}>
-                <Text style={styles.declineBtnText}>{t('friends.decline')}</Text>
-              </TouchableOpacity>
-            </>
-          )}
-          {type === 'outgoing' && <Text style={styles.pendingText}>{t('friends.pending')}</Text>}
-        </View>
-      </View>
+      </Card>
     );
   };
 
-  const renderSearchResult = ({ item }: { item: UserSearchResult }) => {
-    const name = item.displayName || item.username;
-    return (
-      <View style={styles.card}>
-        <View style={styles.cardInfo} accessible accessibilityLabel={`${name}, @${item.username}`}>
-          <Avatar name={name} />
-          <View style={{ flexShrink: 1 }}>
-            <Text style={styles.nameText} numberOfLines={1}>
-              {name}
-            </Text>
-            <Text style={styles.usernameText}>@{item.username}</Text>
-          </View>
-        </View>
-        {item.relationship === 'NONE' ? (
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel={`${t('friends.add')} ${name}`} style={styles.acceptBtn} disabled={requestMutation.isPending} onPress={() => requestMutation.mutate(item.id)}>
-            <Text style={styles.acceptBtnText}>{t('friends.add')}</Text>
-          </TouchableOpacity>
-        ) : (
-          <Text style={styles.pendingText}>{t(`friends.relationship.${item.relationship}`)}</Text>
-        )}
-      </View>
+  const renderFriend = ({ item }: { item: FriendshipsData['accepted'][number] }) => {
+    const name = item.friend.displayName || item.friend.username;
+    return person(
+      item.friend,
+      null,
+      <View style={{ flexDirection: 'row', marginRight: -8 }}>
+        <IconButton icon={UserX} label={`${t('friends.remove')} ${name}`} onPress={() => handleRemove(item.friendshipId, name)} />
+        <IconButton icon={Ban} tone="bad" label={`${t('friends.block')} ${name}`} onPress={() => handleBlock(item.friend)} />
+      </View>,
     );
   };
 
-  if (isLoading) return <SkeletonList count={5} itemHeight={70} />;
-
-  if (error) {
-    return (
-      <View style={styles.centered}>
-        <Text style={styles.errorText}>{t('friends.failedToLoad')}</Text>
-      </View>
+  const renderRequest = ({ item }: { item: Request }) => {
+    if (!item.incoming) return person(item.user, t('friends.pending'), null);
+    const name = item.user.displayName || item.user.username;
+    return person(
+      item.user,
+      null,
+      <View style={{ flexDirection: 'row', gap: 6 }}>
+        <Button small kind="line" label={t('friends.decline')} accessibilityLabel={`${t('friends.decline')} ${name}`} onPress={() => declineMutation.mutate(item.requestId)} />
+        <Button small label={t('friends.accept')} accessibilityLabel={`${t('friends.accept')} ${name}`} onPress={() => acceptMutation.mutate(item.requestId)} />
+      </View>,
     );
-  }
+  };
 
-  const accepted = data?.accepted || [];
-  const incoming = data?.incomingRequests || [];
-  const outgoing = data?.outgoingRequests || [];
+  const renderSearchResult = ({ item }: { item: UserSearchResult }) =>
+    item.relationship === 'NONE' ? person(item, null, <Button small icon={UserPlus} label={t('friends.add')} accessibilityLabel={`${t('friends.add')} ${item.displayName || item.username}`} disabled={requestMutation.isPending} onPress={() => requestMutation.mutate(item.id)} />) : person(item, t(`friends.relationship.${item.relationship}`), null);
+
+  if (isLoading) return <SkeletonList count={5} itemHeight={74} />;
+
+  const accepted = data?.accepted ?? [];
+  const incoming = data?.incomingRequests ?? [];
+  const outgoing = data?.outgoingRequests ?? [];
+  const requests: Request[] = [...incoming.map((r) => ({ ...r, incoming: true })), ...outgoing.map((r) => ({ ...r, incoming: false }))];
 
   const inviteCard = (
-    <View style={styles.inviteCard}>
-      <Text style={styles.inviteTitle}>🎟️ {t('friends.inviteTitle')}</Text>
-      <Text style={styles.inviteBody}>{t('friends.inviteBody')}</Text>
-      <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-        <TouchableOpacity accessibilityRole="button" style={[styles.acceptBtn, { flex: 1, alignItems: 'center' }]} onPress={shareInvite}>
-          <Text style={styles.acceptBtnText}>{t('friends.shareInvite')}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity accessibilityRole="button" style={[styles.declineBtn, { flex: 1, alignItems: 'center' }]} onPress={copyInvite}>
-          <Text style={styles.declineBtnText}>{t('friends.copyLink')}</Text>
-        </TouchableOpacity>
-      </View>
+    <View style={{ backgroundColor: colors.panel, borderRadius: radius.card, padding: 18, gap: 12, overflow: 'hidden', marginTop: 4 }}>
+      <View style={{ position: 'absolute', top: -26, right: 14, width: 58, height: 58, borderRadius: 13, backgroundColor: colors.tileC }} />
+      <View style={{ position: 'absolute', top: -14, right: 52, width: 58, height: 58, borderRadius: 13, backgroundColor: colors.tileB }} />
+      <Text variant="h2" header tone="panelFg" style={{ paddingRight: 110 }}>
+        {t('friends.inviteTitle')}
+      </Text>
+      <Text variant="small" tone="panelFg">
+        {t('friends.inviteBody')}
+        {referral ? ` ${t('friends.referralRule', { count: referral.streakTarget })}` : ''}
+      </Text>
+      <ButtonRow>
+        <Button kind="inverse" icon={Share2} label={t('friends.shareInvite')} onPress={shareInvite} style={{ paddingHorizontal: 10 }} />
+        <Button kind="inverse" icon={Copy} label={t('friends.copyLink')} onPress={copyInvite} style={{ paddingHorizontal: 10 }} />
+      </ButtonRow>
       {referral && (
-        <View style={styles.referralStats}>
-          <Text style={styles.inviteBody}>{t('friends.referralRule', { count: referral.streakTarget })}</Text>
-          <View style={styles.referralRow}>
-            {[
-              [t('friends.referralInvited'), String(referral.invitedCount)],
-              [t('friends.referralPending'), String(referral.pendingCount)],
-              [t('friends.referralRewarded'), `${referral.rewardedCount}/${referral.maxRewards}`],
-            ].map(([label, value]) => (
-              <View key={label} style={styles.referralStat} accessible accessibilityLabel={`${label}: ${value}`}>
-                <Text style={styles.referralValue}>{value}</Text>
-                <Text style={styles.referralLabel}>{label}</Text>
-              </View>
-            ))}
-          </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {[
+            [t('friends.referralInvited'), String(referral.invitedCount)],
+            [t('friends.referralPending'), String(referral.pendingCount)],
+            [t('friends.referralRewarded'), t('friends.rewardedOf', { count: referral.rewardedCount, max: referral.maxRewards })],
+          ].map(([label, value]) => (
+            <View key={label} style={{ flex: 1 }} accessible accessibilityLabel={`${label}: ${value}`}>
+              <Text variant="h3" tone="panelFg">
+                {value}
+              </Text>
+              <Text variant="caption" tone="panelFg">
+                {label}
+              </Text>
+            </View>
+          ))}
         </View>
       )}
     </View>
   );
 
-  const refresh = <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brand} />;
-  const tabs: { key: Tab; label: string }[] = [
-    { key: 'friends', label: `${t('friends.title')} (${accepted.length})` },
-    { key: 'requests', label: `${t('friends.requests')}${incoming.length > 0 ? ` (${incoming.length})` : ''}` },
-    { key: 'find', label: t('friends.find') },
-  ];
+  const refresh = <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} colors={[colors.accent]} />;
+  const listProps = { contentContainerStyle: [screenContent, { gap: 10, paddingTop: 14 }], refreshControl: refresh, keyboardShouldPersistTaps: 'handled' as const };
 
   return (
-    <View style={styles.container}>
-      <View accessibilityRole="tablist" style={styles.tabsContainer}>
-        {tabs.map((tab) => (
-          <TouchableOpacity key={tab.key} accessibilityRole="tab" accessibilityState={{ selected: activeTab === tab.key }} style={[styles.tab, activeTab === tab.key && styles.activeTab]} onPress={() => setActiveTab(tab.key)}>
-            <Text style={[styles.tabText, activeTab === tab.key && styles.activeTabText]}>{tab.label}</Text>
-          </TouchableOpacity>
-        ))}
+    <View style={{ flex: 1, backgroundColor: colors.ground, paddingTop: insets.top + 18 }}>
+      <View style={{ width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: 16, gap: 14 }}>
+        <Text variant="h1" header>
+          {t('friends.title')}
+        </Text>
+        <SegmentedControl
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            { value: 'friends', label: `${t('friends.title')}${accepted.length ? ` (${accepted.length})` : ''}` },
+            { value: 'requests', label: `${t('friends.requests')}${incoming.length ? ` (${incoming.length})` : ''}` },
+            { value: 'find', label: t('friends.find') },
+          ]}
+        />
       </View>
 
-      {activeTab === 'friends' && (
+      {activeTab !== 'find' && error ? (
+        <EmptyState icon={CircleAlert} tone="bad" title={t('friends.failedToLoad')}>
+          <Button kind="line" label={t('common.retry')} onPress={() => refetch()} />
+        </EmptyState>
+      ) : activeTab === 'friends' ? (
+        <FlatList {...listProps} data={accepted} keyExtractor={(item) => item.friendshipId} renderItem={renderFriend} ListEmptyComponent={<EmptyState icon={Users} title={t('friends.noFriendsTitle')} body={t('friends.noFriendsYet')} />} ListFooterComponent={inviteCard} />
+      ) : activeTab === 'requests' ? (
+        <FlatList {...listProps} data={requests} keyExtractor={(item) => item.requestId} renderItem={renderRequest} ListEmptyComponent={<EmptyState icon={UserPlus} title={t('friends.noRequests')} />} />
+      ) : (
         <FlatList
-          data={accepted}
-          keyExtractor={(item) => item.friendshipId}
-          renderItem={(props) => renderFriendCard(props, 'accepted')}
-          contentContainerStyle={styles.list}
-          refreshControl={refresh}
-          ListHeaderComponent={accepted.length === 0 ? inviteCard : null}
-          ListEmptyComponent={<Text style={styles.emptyText}>{t('friends.noFriendsYet')}</Text>}
-          ListFooterComponent={accepted.length > 0 ? inviteCard : null}
-        />
-      )}
-
-      {activeTab === 'requests' && (
-        <FlatList
-          data={[...incoming.map((i) => ({ ...i, __type: 'incoming' })), ...outgoing.map((o) => ({ ...o, __type: 'outgoing' }))]}
-          keyExtractor={(item) => item.requestId}
-          renderItem={({ item }) => renderFriendCard({ item }, item.__type as 'incoming' | 'outgoing')}
-          contentContainerStyle={styles.list}
-          refreshControl={refresh}
-          ListEmptyComponent={<Text style={styles.emptyText}>{t('friends.noRequests')}</Text>}
-        />
-      )}
-
-      {activeTab === 'find' && (
-        <FlatList
+          {...listProps}
           data={debouncedQuery.length >= 2 ? (results ?? []) : []}
           keyExtractor={(item) => item.id}
           renderItem={renderSearchResult}
-          contentContainerStyle={styles.list}
-          keyboardShouldPersistTaps="handled"
-          ListHeaderComponent={
-            <View style={styles.searchBox}>
-              <Feather name="search" size={16} color={colors.textSecondary} />
-              <TextInput accessibilityLabel={t('friends.searchPlaceholder')} value={query} onChangeText={setQuery} placeholder={t('friends.searchPlaceholder')} placeholderTextColor={colors.textSecondary} autoCapitalize="none" autoCorrect={false} style={styles.searchInput} />
-              {searching && <ActivityIndicator size="small" color={colors.brand} />}
-            </View>
+          ListHeaderComponent={<SearchField label={t('friends.searchPlaceholder')} value={query} onChangeText={setQuery} busy={searching} />}
+          ListEmptyComponent={
+            searching ? null : (
+              <Text tone="mute" center style={{ paddingVertical: 28 }}>
+                {debouncedQuery.length < 2 ? t('friends.searchHint') : t('friends.noResults')}
+              </Text>
+            )
           }
-          ListEmptyComponent={<Text style={styles.emptyText}>{debouncedQuery.length < 2 ? t('friends.searchHint') : searching ? '' : t('friends.noResults')}</Text>}
           ListFooterComponent={inviteCard}
         />
       )}
     </View>
   );
 }
-
-const createStyles = (colors: ThemeColors) =>
-  StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: colors.bgPrimary,
-    },
-    tabsContainer: {
-      flexDirection: 'row',
-      borderBottomWidth: 1,
-      borderBottomColor: colors.borderColor,
-      marginBottom: 16,
-    },
-    tab: {
-      flex: 1,
-      paddingVertical: 16,
-      alignItems: 'center',
-    },
-    activeTab: {
-      borderBottomWidth: 2,
-      borderBottomColor: colors.brand,
-    },
-    tabText: {
-      fontSize: 15,
-      fontWeight: '600',
-      color: colors.textSecondary,
-    },
-    activeTabText: {
-      color: colors.brand,
-    },
-    list: {
-      paddingHorizontal: 16,
-      paddingBottom: 24,
-    },
-    card: {
-      backgroundColor: colors.bgSecondary,
-      borderRadius: 12,
-      padding: 16,
-      marginBottom: 12,
-      borderWidth: 1,
-      borderColor: colors.borderColor,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-    },
-    cardInfo: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      flex: 1,
-    },
-    avatar: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      backgroundColor: colors.brand,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginRight: 12,
-    },
-    avatarText: {
-      color: '#fff',
-      fontSize: 18,
-      fontWeight: 'bold',
-    },
-    nameText: {
-      fontSize: 16,
-      fontWeight: '600',
-      color: colors.textPrimary,
-    },
-    usernameText: {
-      fontSize: 13,
-      color: colors.textSecondary,
-      marginTop: 2,
-    },
-    actionButtons: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-    },
-    removeBtn: {
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: 6,
-      backgroundColor: colors.error + '20', // transparent error
-    },
-    removeBtnText: {
-      color: colors.error,
-      fontSize: 13,
-      fontWeight: '600',
-    },
-    acceptBtn: {
-      paddingHorizontal: 16,
-      paddingVertical: 8,
-      borderRadius: 6,
-      backgroundColor: colors.brand,
-    },
-    acceptBtnText: {
-      color: '#fff',
-      fontSize: 13,
-      fontWeight: '600',
-    },
-    declineBtn: {
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-      borderRadius: 6,
-      backgroundColor: colors.surfaceElevated,
-    },
-    declineBtnText: {
-      color: colors.textSecondary,
-      fontSize: 13,
-      fontWeight: '600',
-    },
-    pendingText: {
-      fontSize: 13,
-      fontStyle: 'italic',
-      color: colors.textSecondary,
-    },
-    inviteCard: {
-      backgroundColor: colors.brandFaint,
-      borderRadius: 12,
-      padding: 16,
-      marginVertical: 12,
-      borderWidth: 1,
-      borderColor: colors.brandSoft,
-    },
-    inviteTitle: {
-      fontSize: 16,
-      fontWeight: '800',
-      color: colors.textPrimary,
-    },
-    inviteBody: {
-      fontSize: 13,
-      color: colors.textSecondary,
-      marginTop: 4,
-    },
-    referralStats: {
-      marginTop: 14,
-      paddingTop: 12,
-      borderTopWidth: 1,
-      borderTopColor: colors.brandSoft,
-    },
-    referralRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      marginTop: 10,
-    },
-    referralStat: {
-      flex: 1,
-      alignItems: 'center',
-    },
-    referralValue: {
-      fontSize: 18,
-      fontWeight: '800',
-      color: colors.textPrimary,
-    },
-    referralLabel: {
-      fontSize: 11,
-      color: colors.textSecondary,
-      marginTop: 2,
-    },
-    searchBox: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      borderWidth: 1,
-      borderColor: colors.borderColor,
-      borderRadius: 12,
-      backgroundColor: colors.bgSecondary,
-      paddingHorizontal: 12,
-      marginBottom: 12,
-    },
-    searchInput: {
-      flex: 1,
-      paddingVertical: 12,
-      fontSize: 15,
-      color: colors.textPrimary,
-    },
-    centered: {
-      flex: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    errorText: {
-      color: colors.error,
-      fontSize: 16,
-    },
-    emptyText: {
-      textAlign: 'center',
-      color: colors.textSecondary,
-      marginTop: 40,
-    },
-  });

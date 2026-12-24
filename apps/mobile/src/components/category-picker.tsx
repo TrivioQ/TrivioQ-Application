@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import Feather from '@expo/vector-icons/Feather';
+import { Pressable, ScrollView, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { CATEGORY_BUNDLES, MIN_CATEGORIES, categoriesInBundle, pickBalancedCategories } from '@trivioq/shared-types';
 import { useTheme } from '../context/ThemeContext';
 import { radius } from '../theme/radius';
 import type { CategoryOption } from '../api/queries';
+import { Check, CircleAlert, Clapperboard, FlaskConical, Globe, Shirt, Volleyball, WandSparkles, type LucideIcon } from './icons';
+import { Button, ButtonRow, Checkbox, Chip, SearchField, Text } from './ui';
+
+const BUNDLE_ICONS: Record<string, LucideIcon> = { science: FlaskConical, popCulture: Clapperboard, historyGeo: Globe, sports: Volleyball, lifestyle: Shirt };
 
 /**
  * Multi-select category picker with search, topic bundles and a "pick for me"
@@ -42,65 +45,45 @@ export function CategoryPicker({ options, selected, onChange }: { options: Categ
   const meetsMin = selected.length >= Math.min(MIN_CATEGORIES, options.length);
 
   return (
-    <View>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-        <Text accessibilityLiveRegion="polite" style={{ fontSize: 13, fontWeight: '700', color: meetsMin ? colors.success : colors.warning }}>
-          {meetsMin ? '✓ ' : ''}
+    <View style={{ gap: 14 }}>
+      <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+        {meetsMin ? <Check size={18} color={colors.accent} strokeWidth={2.6} /> : <CircleAlert size={18} color={colors.hot} />}
+        <Text variant="smallStrong" tone={meetsMin ? 'accent' : 'hot'}>
           {t('categories.selectedCount', { count: selected.length, min: MIN_CATEGORIES })}
         </Text>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          <SmallButton label={`✨ ${t('categories.pickForMe')}`} onPress={() => onChange(pickBalancedCategories(options, MIN_CATEGORIES))} />
-          <SmallButton label={allSelected ? t('categories.clearAll') : t('categories.selectAll')} onPress={() => onChange(allSelected ? [] : options.map((c) => c.name))} />
+      </View>
+      <ButtonRow>
+        <Button small kind="soft" icon={WandSparkles} label={t('categories.pickForMe')} onPress={() => onChange(pickBalancedCategories(options, MIN_CATEGORIES))} />
+        <Button small kind="line" label={allSelected ? t('categories.clearAll') : t('categories.selectAll')} onPress={() => onChange(allSelected ? [] : options.map((c) => c.name))} />
+      </ButtonRow>
+
+      <View style={{ gap: 8 }}>
+        <Text variant="smallStrong">{t('categories.bundles')}</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {bundles.map((b) => (
+            <Chip key={b.id} icon={BUNDLE_ICONS[b.id]} label={`${t(`categories.bundle.${b.id}`)} (${b.names.length})`} accessibilityLabel={`${t(`categories.bundle.${b.id}`)}, ${b.names.length}`} selected={b.names.every((n) => selectedSet.has(n))} onPress={() => toggleBundle(b.names)} />
+          ))}
         </View>
       </View>
 
-      <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 6 }}>{t('categories.bundles')}</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-        {bundles.map((b) => {
-          const allIn = b.names.every((n) => selectedSet.has(n));
-          return (
-            <TouchableOpacity
-              key={b.id}
-              accessibilityRole="button"
-              accessibilityState={{ selected: allIn }}
-              accessibilityLabel={`${t(`categories.bundle.${b.id}`)}, ${b.names.length}`}
-              onPress={() => toggleBundle(b.names)}
-              style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: radius.full, borderWidth: 1, borderColor: allIn ? colors.brand : colors.borderColor, backgroundColor: allIn ? colors.brandFaint : colors.bgSecondary, marginRight: 8 }}
-            >
-              <Text style={{ fontSize: 13, fontWeight: '700', color: allIn ? colors.brand : colors.textPrimary }}>
-                {b.emoji} {t(`categories.bundle.${b.id}`)} ({b.names.length})
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+      <SearchField label={t('categories.search')} value={query} onChangeText={setQuery} />
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.borderColor, borderRadius: radius.md, backgroundColor: colors.bgSecondary, paddingHorizontal: 10, marginBottom: 8 }}>
-        <Feather name="search" size={16} color={colors.textSecondary} />
-        <TextInput accessibilityLabel={t('categories.search')} value={query} onChangeText={setQuery} placeholder={t('categories.search')} placeholderTextColor={colors.textSecondary} style={{ flex: 1, padding: 10, color: colors.textPrimary, fontSize: 15 }} />
-      </View>
-
-      <ScrollView nestedScrollEnabled style={{ maxHeight: 320, borderWidth: 1, borderColor: colors.borderColor, borderRadius: radius.md }}>
-        {filtered.map((c) => {
+      <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={{ maxHeight: 340, borderWidth: 1, borderColor: colors.line, borderRadius: radius.option, backgroundColor: colors.surface }}>
+        {filtered.map((c, i) => {
           const isOn = selectedSet.has(c.name);
           return (
-            <TouchableOpacity key={c.id} accessibilityRole="checkbox" accessibilityState={{ checked: isOn }} accessibilityLabel={c.name} onPress={() => toggle(c.name)} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 11, paddingHorizontal: 12, borderBottomWidth: 1, borderBottomColor: colors.borderColor }}>
-              <Feather name={isOn ? 'check-square' : 'square'} size={18} color={isOn ? colors.brand : colors.textSecondary} />
-              <Text style={{ marginLeft: 10, color: colors.textPrimary, fontSize: 15 }}>{c.name}</Text>
-            </TouchableOpacity>
+            <Pressable key={c.id} accessibilityRole="checkbox" accessibilityState={{ checked: isOn }} accessibilityLabel={c.name} onPress={() => toggle(c.name)} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48, paddingHorizontal: 14, borderTopWidth: i ? 1 : 0, borderTopColor: colors.line }}>
+              <Checkbox checked={isOn} />
+              <Text style={{ flex: 1 }}>{c.name}</Text>
+            </Pressable>
           );
         })}
-        {filtered.length === 0 && <Text style={{ padding: 16, textAlign: 'center', color: colors.textSecondary }}>{t('categories.noMatch')}</Text>}
+        {filtered.length === 0 && (
+          <Text variant="small" tone="mute" center style={{ padding: 18 }}>
+            {t('categories.noMatch')}
+          </Text>
+        )}
       </ScrollView>
     </View>
-  );
-}
-
-function SmallButton({ label, onPress }: { label: string; onPress: () => void }) {
-  const { colors } = useTheme();
-  return (
-    <TouchableOpacity accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ paddingHorizontal: 10, paddingVertical: 6, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.borderColor, backgroundColor: colors.bgSecondary }}>
-      <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textPrimary }}>{label}</Text>
-    </TouchableOpacity>
   );
 }

@@ -1,18 +1,13 @@
-/**
- * Shared border-radius scale for TrivioQ mobile.
- * Use these tokens exclusively — no magic numbers in StyleSheet.
- */
+/** Corner radii. The size follows the role: a card is rounder than the controls inside it. */
 export const radius = {
-  /** 8 — small chips, badges, input corners */
-  sm: 8,
-  /** 12 — standard buttons, cards */
-  md: 12,
-  /** 16 — large cards, bottom sheets */
-  lg: 16,
-  /** 20 — modals, hero cards */
-  xl: 20,
-  /** 28 — avatar, FAB, pill buttons */
-  pill: 28,
-  /** 9999 — fully round */
+  /** Tags and small count badges */
+  tag: 7,
+  /** Buttons, inputs and icon tiles */
+  control: 10,
+  /** Answer options, segmented tracks and notices */
+  option: 12,
+  /** Cards and dialogs */
+  card: 18,
+  /** Progress tracks */
   full: 9999,
 } as const;

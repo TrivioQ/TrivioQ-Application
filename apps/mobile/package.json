@@ -18,7 +18,8 @@
     "update:preview": "eas update --channel preview --message"
   },
   "dependencies": {
-    "@expo/vector-icons": "^15.0.2",
+    "@expo-google-fonts/figtree": "^0.4.1",
+    "@expo-google-fonts/gabarito": "^0.4.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/datetimepicker": "8.6.0",
     "@react-native-community/netinfo": "11.5.2",
@@ -33,7 +34,6 @@
     "@trivioq/shared-types": "workspace:*",
     "axios": "^1.15.2",
     "expo": "~55.0.32",
-    "expo-blur": "~55.0.18",
     "expo-build-properties": "~55.0.18",
     "expo-clipboard": "~55.0.17",
     "expo-constants": "~55.0.17",
@@ -53,6 +53,7 @@
     "expo-updates": "~55.0.33",
     "firebase": "^12.12.1",
     "i18next": "^26.0.8",
+    "lucide-react-native": "^1.17.0",
     "markdown-it-math": "^6.0.0",
     "react": "19.2.0",
     "react-i18next": "^17.0.6",

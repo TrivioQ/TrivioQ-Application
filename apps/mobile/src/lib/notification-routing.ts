@@ -1,13 +1,17 @@
-export const notificationTypeIcons: Record<string, string> = {
-  TRIVIA_DROP: '📝',
-  SYSTEM_ANNOUNCEMENT: '📢',
-  SUBSCRIPTION_REMINDER: '⏰',
-  OFFER_PROMOTION: '🎁',
-  CREDIT_ALERT: '💎',
-  ADMIN_MESSAGE: '💬',
-  SOCIAL_ACTIVITY: '📈',
-  STREAK_REMINDER: '🔥',
+import { Bell, Clock3, Flame, Gem, Gift, Megaphone, MessageCircle, Users, Zap, type LucideIcon } from '../components/icons';
+
+const ICONS: Record<string, LucideIcon> = {
+  TRIVIA_DROP: Zap,
+  SYSTEM_ANNOUNCEMENT: Megaphone,
+  SUBSCRIPTION_REMINDER: Clock3,
+  OFFER_PROMOTION: Gift,
+  CREDIT_ALERT: Gem,
+  ADMIN_MESSAGE: MessageCircle,
+  SOCIAL_ACTIVITY: Users,
+  STREAK_REMINDER: Flame,
 };
+
+export const notificationIcon = (type: string): LucideIcon => ICONS[type] ?? Bell;
 
 /**
  * Opens the screen a notification points at (drop, leaderboard, home). Works
@@ -18,7 +22,7 @@ export function openNotificationTarget(navigation: any, data: Record<string, any
   // Walk up to the tab navigator so nested stacks can reach sibling tabs.
   const root = navigation.getParent?.() ?? navigation;
   if (data.dropId) {
-    root.navigate('Home', { screen: 'DropActive', params: { dropId: data.dropId } });
+    root.navigate('Home', { screen: 'DropActive', initial: false, params: { dropId: data.dropId } });
     return true;
   }
   if (data.screen === 'leaderboard') {
