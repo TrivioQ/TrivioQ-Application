@@ -1,4 +1,5 @@
 import express, { Request, Response } from 'express';
+import '../lib/firebase-admin';
 import * as admin from 'firebase-admin';
 import { prisma } from '@trivioq/database';
 import { verifyFirebaseToken, requireSession, forgetSessionUser } from '../middleware/firebase-auth';

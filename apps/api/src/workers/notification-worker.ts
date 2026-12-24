@@ -1,16 +1,9 @@
 import { Worker, Job } from 'bullmq';
 import Redis from 'ioredis';
-import * as admin from 'firebase-admin';
+import '../lib/firebase-admin';
 import { prisma } from '@trivioq/database';
 import { webPushService } from '../services/webpush-service';
 import { sendPushToUser, type PushPayload } from '../services/push-service';
-
-// Initialize Firebase Admin
-try {
-  admin.initializeApp();
-} catch (error) {
-  console.log('Firebase admin already initialized or error:', error);
-}
 
 const connection = new Redis(process.env.REDIS_URL || 'redis://127.0.0.1:6379', {
   maxRetriesPerRequest: null,

@@ -2,15 +2,8 @@ import { prisma } from '@trivioq/database';
 import { NotificationType, NotificationAudience, NotificationChannel, NotificationStatus } from '@prisma/client';
 import { Queue } from 'bullmq';
 import Redis from 'ioredis';
-import * as admin from 'firebase-admin';
+import '../lib/firebase-admin';
 import { sendPushToUser } from './push-service';
-
-// Initialize Firebase Admin for FCM
-try {
-  admin.initializeApp();
-} catch {
-  // Already initialized by another process
-}
 
 interface CreateNotificationInput {
   type: NotificationType;

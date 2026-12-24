@@ -1,3 +1,4 @@
+import '../lib/firebase-admin';
 import * as admin from 'firebase-admin';
 import { prisma } from '@trivioq/database';
 import { emailService } from '../services/email-service';

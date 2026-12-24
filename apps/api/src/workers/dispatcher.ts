@@ -1,16 +1,8 @@
 import { Worker, Job } from 'bullmq';
 import Redis from 'ioredis';
+import '../lib/firebase-admin';
 import * as admin from 'firebase-admin';
 import { prisma } from '@trivioq/database';
-
-// Initialize Firebase Admin
-// Make sure GOOGLE_APPLICATION_CREDENTIALS or FIREBASE_CONFIG is set in your env.
-try {
-  admin.initializeApp();
-} catch (error) {
-  // Ignore if already initialized, otherwise log
-  console.log('Firebase init status:', error);
-}
 
 const connection = new Redis(process.env.REDIS_URL || 'redis://127.0.0.1:6379', {
   maxRetriesPerRequest: null,

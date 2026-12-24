@@ -2,41 +2,11 @@ import { Request, Response, NextFunction } from 'express';
 import * as admin from 'firebase-admin';
 import { prisma } from '@trivioq/database';
 
+import '../lib/firebase-admin';
 import { env } from '../config/env';
 import { getRedis } from '../lib/redis';
 
 export type DecodedToken = admin.auth.DecodedIdToken;
-
-// Initialize Firebase Admin if it hasn't been initialized yet.
-if (!admin.apps.length) {
-  try {
-    let config = {};
-
-    if (env.FIREBASE_SERVICE_ACCOUNT_PATH) {
-      config = {
-        credential: admin.credential.cert(env.FIREBASE_SERVICE_ACCOUNT_PATH),
-      };
-      console.log(`Firebase Admin: Initializing with service account from file: ${env.FIREBASE_SERVICE_ACCOUNT_PATH}`);
-    } else if (env.FIREBASE_SERVICE_ACCOUNT && env.FIREBASE_SERVICE_ACCOUNT !== '{}') {
-      try {
-        const serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT);
-        config = {
-          credential: admin.credential.cert(serviceAccount),
-        };
-        console.log('Firebase Admin: Initializing with service account from JSON string.');
-      } catch (e) {
-        console.error('Firebase Admin: Failed to parse FIREBASE_SERVICE_ACCOUNT JSON string.', e);
-      }
-    } else {
-      console.warn('Firebase Admin: No service account found. Falling back to default credentials.');
-    }
-
-    admin.initializeApp(config);
-    console.log('Firebase Admin initialized for authentication.');
-  } catch (error) {
-    console.error('Firebase Admin initialization error:', error);
-  }
-}
 
 /**
  * verifyFirebaseToken — lightweight middleware used by the /auth/sync route.

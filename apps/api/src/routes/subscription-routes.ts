@@ -1,6 +1,5 @@
 import express, { Request, Response } from 'express';
 import { z } from 'zod';
-import * as admin from 'firebase-admin';
 import { prisma } from '@trivioq/database';
 import { requireSession } from '../middleware/firebase-auth';
 import { addDays, endOfDay } from 'date-fns';
